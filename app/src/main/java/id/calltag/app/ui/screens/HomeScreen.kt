@@ -1,5 +1,8 @@
 package id.calltag.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -100,6 +103,10 @@ import id.calltag.app.ui.viewmodel.UiLoadState
 import id.calltag.app.util.PhoneNormalizer
 import id.calltag.app.util.RolePermissionManager
 import java.text.SimpleDateFormat
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Date
 import java.util.Locale
 
@@ -117,6 +124,21 @@ private val QUICK_SAMPLE_CHIPS = listOf(
     SampleLookupChip("#BelumAdaData", "081100001111")
 )
 
+private val MODERATOR_TIMESTAMP_PATTERN = Regex(
+    """[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?([Zz]|[+-][0-9]{2}:[0-9]{2})"""
+)
+private val MODERATOR_DATE_FORMAT = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
+    .withLocale(Locale.forLanguageTag("id-ID"))
+
+private fun formatModeratorConfirmationDate(timestamp: String): String? {
+    if (!MODERATOR_TIMESTAMP_PATTERN.matches(timestamp)) return null
+    return runCatching {
+        OffsetDateTime.parse(timestamp)
+            .atZoneSameInstant(ZoneId.systemDefault())
+            .format(MODERATOR_DATE_FORMAT)
+    }.getOrNull()
+}
+
 /**
  * Layar utama.
  *
@@ -132,7 +154,8 @@ private val QUICK_SAMPLE_CHIPS = listOf(
 @Composable
 fun HomeScreen(
     viewModel: CallTagMainViewModel,
-    onNavigateToReportWithPhone: (String) -> Unit,
+    onNavigateToReportWithPhone: (String, Boolean) -> Unit,
+    onNavigateToDisputeWithPhone: (String) -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToAccount: () -> Unit = {}
 ) {
@@ -150,27 +173,65 @@ fun HomeScreen(
     var isRoleHeld by remember {
         mutableStateOf(RolePermissionManager.isCallScreeningRoleHeld(context))
     }
+    var notificationsEnabled by remember {
+        mutableStateOf(RolePermissionManager.areNotificationsEnabled(context))
+    }
+    var overlayEnabled by remember {
+        mutableStateOf(RolePermissionManager.canDrawOverlays(context))
+    }
+    var pendingNotificationSettingsFallback by remember { mutableStateOf(false) }
+
+    fun refreshPermissionStates() {
+        isRoleHeld = RolePermissionManager.isCallScreeningRoleHeld(context)
+        notificationsEnabled = RolePermissionManager.areNotificationsEnabled(context)
+        overlayEnabled = RolePermissionManager.canDrawOverlays(context)
+    }
+
+    fun openSettingsSafe(intent: Intent) {
+        runCatching { context.startActivity(intent) }.onFailure {
+            runCatching { context.startActivity(RolePermissionManager.createAppSettingsIntent(context)) }
+                .onFailure { Toast.makeText(context, "Pengaturan tidak tersedia di perangkat ini.", Toast.LENGTH_SHORT).show() }
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                isRoleHeld = RolePermissionManager.isCallScreeningRoleHeld(context)
+                refreshPermissionStates()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        refreshPermissionStates()
+        if (pendingNotificationSettingsFallback) {
+            pendingNotificationSettingsFallback = false
+            if (!notificationsEnabled) {
+                openSettingsSafe(RolePermissionManager.createNotificationSettingsIntent(context))
+            }
+        }
+    }
+
     val roleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        isRoleHeld = RolePermissionManager.isCallScreeningRoleHeld(context)
+        refreshPermissionStates()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !RolePermissionManager.areNotificationsEnabled(context)
+        ) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     val legacyPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        isRoleHeld = RolePermissionManager.isCallScreeningRoleHeld(context)
+        refreshPermissionStates()
     }
 
     LazyColumn(
@@ -191,6 +252,24 @@ fun HomeScreen(
                 isLoading = lookupState is UiLoadState.Loading,
                 onQueryChange = viewModel::updateSearchQuery,
                 onClearQuery = { viewModel.updateSearchQuery("") },
+                onPasteFromClipboard = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val pasted = clipboard?.primaryClip
+                        ?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)
+                        ?.coerceToText(context)
+                        ?.toString()
+                        ?.lineSequence()
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                        .take(32)
+                    if (pasted.isBlank()) {
+                        Toast.makeText(context, "Clipboard kosong.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        viewModel.updateSearchQuery(pasted)
+                    }
+                },
                 onSearch = {
                     focusManager.clearFocus()
                     viewModel.performPhoneLookup()
@@ -205,15 +284,29 @@ fun HomeScreen(
         item {
             CallerIdStatusBar(
                 isRoleHeld = isRoleHeld,
+                notificationsEnabled = notificationsEnabled,
+                overlayEnabled = overlayEnabled,
                 autoBlockEnabled = autoBlockEnabled,
                 onActivateCallerId = {
                     val roleIntent = RolePermissionManager.createCallScreeningRoleIntent(context)
                     when {
                         roleIntent != null -> runCatching { roleLauncher.launch(roleIntent) }
-                            .onFailure { context.startActivity(RolePermissionManager.createDefaultAppsSettingsIntent()) }
+                            .onFailure { openSettingsSafe(RolePermissionManager.createDefaultAppsSettingsIntent()) }
                         Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ->
                             legacyPermissionLauncher.launch(RolePermissionManager.getRequiredRuntimePermissions())
-                        else -> context.startActivity(RolePermissionManager.createDefaultAppsSettingsIntent())
+                        else -> openSettingsSafe(RolePermissionManager.createDefaultAppsSettingsIntent())
+                    }
+                },
+                onFixDisplayPermissions = {
+                    if (!notificationsEnabled) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pendingNotificationSettingsFallback = true
+                            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            openSettingsSafe(RolePermissionManager.createNotificationSettingsIntent(context))
+                        }
+                    } else if (!overlayEnabled) {
+                        openSettingsSafe(RolePermissionManager.createOverlayPermissionIntent(context))
                     }
                 }
             )
@@ -244,8 +337,14 @@ fun HomeScreen(
                 is UiLoadState.Success -> CallerProfileResultCard(
                     result = state.data,
                     onShowOverlayPreview = { viewModel.triggerOverlayPreview(state.data) },
+                    onAddInfoTagThisPhone = {
+                        onNavigateToReportWithPhone(state.data.phoneTag.phoneE164, true)
+                    },
                     onReportThisPhone = {
-                        onNavigateToReportWithPhone(state.data.phoneTag.phoneE164)
+                        onNavigateToReportWithPhone(state.data.phoneTag.phoneE164, false)
+                    },
+                    onDisputeThisPhone = {
+                        onNavigateToDisputeWithPhone(state.data.phoneTag.phoneE164)
                     }
                 )
             }
@@ -293,6 +392,7 @@ private fun SearchPanel(
     isLoading: Boolean,
     onQueryChange: (String) -> Unit,
     onClearQuery: () -> Unit,
+    onPasteFromClipboard: () -> Unit,
     onSearch: () -> Unit,
     onSampleChipClick: (String) -> Unit
 ) {
@@ -384,17 +484,23 @@ private fun SearchPanel(
             }
         }
         var examplesOpen by remember { mutableStateOf(false) }
-        Box {
-            TextButton(onClick = { examplesOpen = true }) { Text("Coba contoh") }
-            DropdownMenu(expanded = examplesOpen, onDismissRequest = { examplesOpen = false }) {
-                QUICK_SAMPLE_CHIPS.forEach { sample ->
-                    DropdownMenuItem(
-                        text = { Text(sample.tagLabel) },
-                        onClick = {
-                            examplesOpen = false
-                            onSampleChipClick(sample.phone)
-                        }
-                    )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onPasteFromClipboard) { Text("Tempel nomor") }
+            Box {
+                TextButton(onClick = { examplesOpen = true }) { Text("Coba contoh") }
+                DropdownMenu(expanded = examplesOpen, onDismissRequest = { examplesOpen = false }) {
+                    QUICK_SAMPLE_CHIPS.forEach { sample ->
+                        DropdownMenuItem(
+                            text = { Text(sample.tagLabel) },
+                            onClick = {
+                                examplesOpen = false
+                                onSampleChipClick(sample.phone)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -406,25 +512,44 @@ private fun SearchPanel(
 /* ------------------------------------------------------------------ */
 
 /**
- * Bilah status tipis. Saat aktif hanya satu baris tenang agar pencarian tetap fokus.
- * Saat belum aktif, bilah berubah warna amber dan menampilkan satu tombol aksi.
+ * Bilah status tipis. Saat aktif penuh hanya satu baris tenang agar pencarian tetap fokus.
+ * Saat peran Caller ID atau izin notifikasi/popup belum aktif, bilah berubah warna amber
+ * dengan satu tombol aksi langsung.
  */
 @Composable
 private fun CallerIdStatusBar(
     isRoleHeld: Boolean,
+    notificationsEnabled: Boolean,
+    overlayEnabled: Boolean,
     autoBlockEnabled: Boolean,
-    onActivateCallerId: () -> Unit
+    onActivateCallerId: () -> Unit,
+    onFixDisplayPermissions: () -> Unit
 ) {
     val colors = CallTagDesign.colors
-    val isActive = isRoleHeld
+    val needsDisplayPermission = isRoleHeld && (!notificationsEnabled || !overlayEnabled)
+    val isFullyReady = isRoleHeld && notificationsEnabled && overlayEnabled
+
+    val titleText = when {
+        !isRoleHeld -> "Caller ID belum aktif"
+        needsDisplayPermission -> "Caller ID perlu izin tampilan"
+        else -> "Caller ID aktif"
+    }
+    val subtitleText = when {
+        !isRoleHeld -> "Kenali penipu saat telepon berdering."
+        !notificationsEnabled && !overlayEnabled -> "Aktifkan notifikasi & popup agar peringatan tampil saat telepon masuk."
+        !notificationsEnabled -> "Aktifkan notifikasi agar peringatan panggilan masuk muncul."
+        !overlayEnabled -> "Aktifkan izin popup agar kartu Caller ID tampil di atas layar panggilan."
+        autoBlockEnabled -> "Blokir penipu otomatis: aktif"
+        else -> "Blokir penipu otomatis: nonaktif"
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(CallTagRadius.md),
-        color = if (isActive) colors.surfaceCard else colors.suspiciousAmberContainer,
+        color = if (isFullyReady) colors.surfaceCard else colors.suspiciousAmberContainer,
         border = BorderStroke(
             1.dp,
-            if (isActive) colors.borderSubtle else colors.suspiciousAmber.copy(alpha = 0.45f)
+            if (isFullyReady) colors.borderSubtle else colors.suspiciousAmber.copy(alpha = 0.45f)
         )
     ) {
         Row(
@@ -436,9 +561,9 @@ private fun CallerIdStatusBar(
             horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
         ) {
             Icon(
-                imageVector = if (isActive) Icons.Default.CheckCircle else Icons.Default.Warning,
+                imageVector = if (isFullyReady) Icons.Default.CheckCircle else Icons.Default.Warning,
                 contentDescription = null,
-                tint = if (isActive) colors.cleanEmerald else colors.suspiciousAmber,
+                tint = if (isFullyReady) colors.cleanEmerald else colors.suspiciousAmber,
                 modifier = Modifier.size(18.dp)
             )
 
@@ -447,26 +572,21 @@ private fun CallerIdStatusBar(
                 verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
-                    text = if (isActive) "Caller ID aktif" else "Caller ID belum aktif",
+                    text = titleText,
                     color = colors.textPrimary,
                     fontSize = CallTagType.label,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (isActive) {
-                        if (autoBlockEnabled) "Blokir penipu otomatis: aktif"
-                        else "Blokir penipu otomatis: nonaktif"
-                    } else {
-                        "Kenali penipu saat telepon berdering."
-                    },
+                    text = subtitleText,
                     color = colors.textSecondary,
                     fontSize = CallTagType.caption
                 )
             }
 
-            if (!isActive) {
+            if (!isFullyReady) {
                 Button(
-                    onClick = onActivateCallerId,
+                    onClick = if (!isRoleHeld) onActivateCallerId else onFixDisplayPermissions,
                     modifier = Modifier.heightIn(min = CallTagTouch.compact),
                     shape = RoundedCornerShape(CallTagRadius.sm),
                     contentPadding = PaddingValues(horizontal = CallTagSpacing.md),
@@ -476,7 +596,7 @@ private fun CallerIdStatusBar(
                     )
                 ) {
                     Text(
-                        text = "Aktifkan",
+                        text = if (!isRoleHeld) "Aktifkan" else "Lengkapi",
                         fontSize = CallTagType.label,
                         fontWeight = FontWeight.Bold
                     )
@@ -499,7 +619,9 @@ private fun CallerIdStatusBar(
 private fun CallerProfileResultCard(
     result: FullPhoneLookupResult,
     onShowOverlayPreview: () -> Unit,
-    onReportThisPhone: () -> Unit
+    onAddInfoTagThisPhone: () -> Unit,
+    onReportThisPhone: () -> Unit,
+    onDisputeThisPhone: () -> Unit
 ) {
     val context = LocalContext.current
     val colors = CallTagDesign.colors
@@ -515,13 +637,8 @@ private fun CallerProfileResultCard(
     val badgeColor = CallTagDesign.reputationBadgeColor(visualLevelKey)
     val containerColor = CallTagDesign.reputationContainerColor(visualLevelKey)
     val statusText = when (result.displayStatus) {
-        LookupDisplayStatus.DANGER_SCAM -> "Bahaya Penipuan"
-        LookupDisplayStatus.SPAM -> "Telepon Spam"
-        LookupDisplayStatus.SUSPICIOUS -> "Perlu Waspada"
-        LookupDisplayStatus.VERIFIED -> "Terverifikasi Resmi"
-        LookupDisplayStatus.CLEAN_OBSERVED -> "Pernah Dicek"
-        LookupDisplayStatus.UNKNOWN -> "Belum Ada Data"
         LookupDisplayStatus.OFFLINE -> "Offline (Belum Dicek)"
+        else -> CallTagDesign.reputationLabel(visualLevelKey, pt.pendingDangerReview, pt.moderatorConfirmedDanger)
     }
     val confidenceLabel = when (result.confidence) {
         ConfidenceTier.HIGH -> "Keyakinan Tinggi"
@@ -569,15 +686,36 @@ private fun CallerProfileResultCard(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp
                 )
-                // Identitas nomor.
-                Text(
-                    text = pt.phoneE164,
-                    style = CallTagDesign.monoStyle(
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
+                // Identitas nomor + tombol salin cepat.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = pt.phoneE164,
+                        modifier = Modifier.weight(1f),
+                        style = CallTagDesign.monoStyle(
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
                     )
-                )
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Nomor CallTag", pt.phoneE164))
+                                Toast.makeText(context, "Nomor ${pt.phoneE164} disalin.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Clipboard tidak tersedia.", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = CallTagTouch.compact)
+                    ) {
+                        Text("Salin nomor", color = colors.brandPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 Text(
                     text = displayTitle,
                     color = colors.textPrimary,
@@ -597,13 +735,22 @@ private fun CallerProfileResultCard(
                         }
                     }
                 }
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                 ) {
                     TagChip(text = statusText, fg = badgeColor, bg = containerColor)
-                    if (confidenceLabel.isNotBlank()) {
+                    if (confidenceLabel.isNotBlank() && !(result.displayStatus == LookupDisplayStatus.SPAM && pt.pendingDangerReview)) {
                         TagChip(text = confidenceLabel, fg = colors.textSecondary, bg = colors.surfaceSubtle)
+                    }
+                }
+                if (result.displayStatus == LookupDisplayStatus.DANGER_SCAM && pt.moderatorConfirmedDanger) {
+                    pt.moderatorConfirmedAt?.let(::formatModeratorConfirmationDate)?.let { date ->
+                        Text(
+                            text = "Dikonfirmasi moderator pada $date",
+                            color = colors.textSecondary,
+                            fontSize = CallTagType.label
+                        )
                     }
                 }
                 if (result.isStale) {
@@ -616,61 +763,69 @@ private fun CallerProfileResultCard(
                 }
             }
 
-            // Skor risiko — angka wajib monospace.
-            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "Skor risiko", color = colors.textPrimary, fontSize = CallTagType.body, fontWeight = FontWeight.SemiBold)
+            // Skor risiko — sembunyikan meteran 0/100 saat status UNKNOWN atau OFFLINE agar tidak menipu.
+            if (!isUnverifiedOrOffline) {
+                Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = "Skor risiko", color = colors.textPrimary, fontSize = CallTagType.body, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "${pt.uniqueReporters} pelapor",
+                                color = colors.textSecondary,
+                                fontSize = CallTagType.label
+                            )
+                        }
                         Text(
-                            text = "${pt.uniqueReporters} pelapor",
-                            color = colors.textSecondary,
-                            fontSize = CallTagType.label
+                            text = "${pt.spamScore.toInt()} / 100",
+                            style = CallTagDesign.monoStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = badgeColor)
                         )
                     }
-                    Text(
-                        text = "${pt.spamScore.toInt()} / 100",
-                        style = CallTagDesign.monoStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = badgeColor)
+                    LinearProgressIndicator(
+                        progress = { (pt.spamScore.toFloat() / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(CallTagSpacing.xs).clip(RoundedCornerShape(CallTagRadius.pill)),
+                        color = badgeColor,
+                        trackColor = colors.surfaceSubtle
                     )
-                }
-                LinearProgressIndicator(
-                    progress = { (pt.spamScore.toFloat() / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(CallTagSpacing.xs).clip(RoundedCornerShape(CallTagRadius.pill)),
-                    color = badgeColor,
-                    trackColor = colors.surfaceSubtle
-                )
-                if (result.statusSubtext.isNotBlank()) {
-                    Text(
-                        text = result.statusSubtext,
-                        color = colors.textSecondary,
-                        fontSize = CallTagType.bodySmall
-                    )
-                }
-            }
-
-                // Awan #Tag komunitas.
-                Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                    Text(text = "#Tag komunitas", color = colors.textPrimary, fontSize = CallTagType.subtitle, fontWeight = FontWeight.Bold)
-                    if (hashtags.isEmpty()) {
-                        Text(text = "Belum ada #Tag untuk nomor ini.", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
-                    } else {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
-                        ) {
-                            hashtags.forEach { tag -> TagChip(text = tag, fg = badgeColor, bg = containerColor) }
-                        }
+                    if (result.statusSubtext.isNotBlank()) {
+                        Text(
+                            text = result.statusSubtext,
+                            color = colors.textSecondary,
+                            fontSize = CallTagType.bodySmall
+                        )
                     }
                 }
+            } else if (result.statusSubtext.isNotBlank()) {
+                Text(
+                    text = result.statusSubtext,
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.bodySmall
+                )
+            }
+
+            // Awan #Tag komunitas.
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                Text(text = "#Tag komunitas", color = colors.textPrimary, fontSize = CallTagType.subtitle, fontWeight = FontWeight.Bold)
+                if (hashtags.isEmpty()) {
+                    Text(text = "Belum ada #Tag untuk nomor ini.", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+                } else {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                    ) {
+                        hashtags.forEach { tag -> TagChip(text = tag, fg = badgeColor, bg = containerColor) }
+                    }
+                }
+            }
             OutlinedButton(
-                onClick = onReportThisPhone,
+                onClick = onAddInfoTagThisPhone,
                 modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
                 shape = RoundedCornerShape(CallTagRadius.md)
-            ) { Text("+ Tambah #Tag", color = colors.brandPrimary, fontWeight = FontWeight.Bold) }
+            ) { Text("+ Tambah #Tag Info", color = colors.brandPrimary, fontWeight = FontWeight.Bold) }
 
             // Aksi: satu primer, satu sekunder.
             Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
@@ -681,6 +836,16 @@ private fun CallerProfileResultCard(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.brandSolid, contentColor = colors.onBrand)
                 ) {
                     Text(text = "Laporkan gangguan / penipuan", fontSize = CallTagType.body, fontWeight = FontWeight.Bold)
+                }
+                if (result.displayStatus == LookupDisplayStatus.SUSPICIOUS ||
+                    result.displayStatus == LookupDisplayStatus.SPAM ||
+                    result.displayStatus == LookupDisplayStatus.DANGER_SCAM
+                ) {
+                    OutlinedButton(
+                        onClick = onDisputeThisPhone,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
+                        shape = RoundedCornerShape(CallTagRadius.md)
+                    ) { Text("Ajukan koreksi", color = colors.brandPrimary, fontWeight = FontWeight.SemiBold) }
                 }
                 if (whatsAppUrl != null) {
                     OutlinedButton(

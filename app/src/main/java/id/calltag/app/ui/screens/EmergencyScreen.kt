@@ -9,6 +9,7 @@ import android.location.LocationManager
 import android.os.CancellationSignal
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -259,8 +260,8 @@ fun EmergencyScreen(
                 }
                 val locationHint = when {
                     locationMessage.isNotEmpty() -> locationMessage
-                    nearbyLocation != null && distances.isEmpty() -> "Posko pada filter ini belum punya koordinat."
-                    nearbyLocation != null -> "Diurutkan berdasarkan jarak garis lurus."
+                    nearbyLocation != null && distances.isEmpty() -> "Posko pada filter ini belum punya koordinat. Koordinat GPS tetap dilampirkan di pesan WhatsApp."
+                    nearbyLocation != null -> "Diurutkan berdasarkan jarak garis lurus. Koordinat GPS otomatis dilampirkan di pesan WhatsApp."
                     else -> ""
                 }
                 if (locationHint.isNotEmpty()) {
@@ -283,13 +284,16 @@ fun EmergencyScreen(
                     contact = localContact,
                     distanceKm = distances[localContact.code],
                     onDialLocal = { dialNumber(context, localContact.primaryPhone) },
+                    onDialSecondary = { dialNumber(context, localContact.secondaryPhone) },
                     onOpenWhatsApp = {
                         openWhatsAppEmergency(
                             context = context,
                             whatsappNumber = localContact.whatsappNumber,
-                            template = localContact.whatsappTemplate
+                            template = localContact.whatsappTemplate,
+                            location = nearbyLocation
                         )
-                    }
+                    },
+                    onOpenMap = { openEmergencyMap(context, localContact) }
                 )
             }
         }
@@ -411,7 +415,9 @@ private fun LocalEmergencyAgencyCard(
     contact: EmergencyContact,
     distanceKm: Double?,
     onDialLocal: () -> Unit,
-    onOpenWhatsApp: () -> Unit
+    onDialSecondary: () -> Unit,
+    onOpenWhatsApp: () -> Unit,
+    onOpenMap: () -> Unit
 ) {
     val colors = CallTagDesign.colors
     val agencyIsDamkar = contact.agencyType.equals("DAMKAR", ignoreCase = true)
@@ -479,6 +485,21 @@ private fun LocalEmergencyAgencyCard(
                         text = String.format(Locale.forLanguageTag("id-ID"), "Sekitar %.1f km", distanceKm),
                         color = colors.textSecondary,
                         fontSize = CallTagType.label
+                    )
+                }
+                if (contact.primaryPhone.isNotBlank()) {
+                    val phoneSummary = if (contact.secondaryPhone.isNotBlank()) {
+                        "${contact.primaryPhone}  •  ${contact.secondaryPhone}"
+                    } else {
+                        contact.primaryPhone
+                    }
+                    Text(
+                        text = phoneSummary,
+                        style = CallTagDesign.monoStyle(
+                            fontSize = CallTagType.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
                     )
                 }
                 if (contact.address.isNotBlank()) {
@@ -562,6 +583,48 @@ private fun LocalEmergencyAgencyCard(
                     }
                 }
             }
+
+            val hasSecondaryPhone = contact.secondaryPhone.isNotBlank()
+            val hasCoordinates = contact.latitude != null && contact.longitude != null
+            if (hasSecondaryPhone || hasCoordinates) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                ) {
+                    if (hasSecondaryPhone) {
+                        OutlinedButton(
+                            onClick = onDialSecondary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CallTagTouch.action),
+                            shape = RoundedCornerShape(CallTagRadius.md)
+                        ) {
+                            Text(
+                                text = "Nomor cadangan",
+                                color = colors.textPrimary,
+                                fontSize = CallTagType.label,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    if (hasCoordinates) {
+                        OutlinedButton(
+                            onClick = onOpenMap,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CallTagTouch.action),
+                            shape = RoundedCornerShape(CallTagRadius.md)
+                        ) {
+                            Text(
+                                text = "Buka Peta",
+                                color = colors.brandPrimary,
+                                fontSize = CallTagType.label,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -595,29 +658,64 @@ private fun EmptyDirectoryCard() {
 }
 
 private fun dialNumber(context: Context, phoneNumber: String) {
+    val cleaned = phoneNumber.trim()
+    if (cleaned.isEmpty()) return
     runCatching {
-        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phoneNumber.trim()}")).apply {
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleaned")).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(intent)
+    }.onFailure {
+        Toast.makeText(context, "Aplikasi telepon tidak tersedia untuk menghubungi $cleaned.", Toast.LENGTH_SHORT).show()
     }
 }
 
 private fun openWhatsAppEmergency(
     context: Context,
     whatsappNumber: String,
-    template: String
+    template: String,
+    location: Location?
 ) {
+    val url = buildWhatsAppEmergencyUrl(
+        whatsappNumber = whatsappNumber,
+        template = template,
+        latitude = location?.latitude,
+        longitude = location?.longitude
+    )
+    if (url == null) {
+        Toast.makeText(context, "Nomor WhatsApp posko tidak valid.", Toast.LENGTH_SHORT).show()
+        return
+    }
     runCatching {
-        val cleanDigits = whatsappNumber.filter { it.isDigit() }
-        val encodedText = Uri.encode(
-            template.ifBlank { "Halo Petugas Darurat, saya membutuhkan bantuan darurat di lokasi: " }
-        )
-        val uri = Uri.parse("https://wa.me/$cleanDigits?text=$encodedText")
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(intent)
+    }.onFailure {
+        Toast.makeText(context, "Tidak dapat membuka WhatsApp di perangkat ini.", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun openEmergencyMap(context: Context, contact: EmergencyContact) {
+    val geoUri = buildEmergencyGeoUri(contact.latitude, contact.longitude, contact.name)
+    if (geoUri == null) {
+        Toast.makeText(context, "Koordinat posko belum tersedia.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val openedGeo = runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(geoUri)).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        })
+    }.isSuccess
+    if (!openedGeo) {
+        val webUrl = String.format(Locale.US, "https://maps.google.com/?q=%.6f,%.6f", contact.latitude, contact.longitude)
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            })
+        }.onFailure {
+            Toast.makeText(context, "Aplikasi peta tidak tersedia di perangkat ini.", Toast.LENGTH_SHORT).show()
+        }
     }
 }
 
@@ -629,6 +727,8 @@ private fun hasLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+private const val FRESH_LOCATION_MAX_AGE_MS = 5L * 60L * 1000L
+
 @SuppressLint("MissingPermission")
 private suspend fun currentEmergencyLocation(context: Context): Location? {
     if (!hasLocationPermission(context)) return null
@@ -636,6 +736,16 @@ private suspend fun currentEmergencyLocation(context: Context): Location? {
     val precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
     val providers = listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
         .filter { (precise || it != LocationManager.GPS_PROVIDER) && it in manager.getProviders(true) }
+
+    val nowMs = System.currentTimeMillis()
+    val lastKnownCandidates = providers.mapNotNull { provider ->
+        runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+    }
+    val freshLastKnown = lastKnownCandidates
+        .filter { (nowMs - it.time) in 0L..FRESH_LOCATION_MAX_AGE_MS }
+        .maxByOrNull { it.time }
+    if (freshLastKnown != null) return freshLastKnown
+
     for (provider in providers) {
         val found = withTimeoutOrNull(4_000) {
             suspendCancellableCoroutine<Location?> { continuation ->
@@ -654,5 +764,5 @@ private suspend fun currentEmergencyLocation(context: Context): Location? {
         }
         if (found != null) return found
     }
-    return null
+    return lastKnownCandidates.maxByOrNull { it.time }
 }

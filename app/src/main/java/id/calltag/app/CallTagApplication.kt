@@ -2,14 +2,20 @@ package id.calltag.app
 
 import android.app.Application
 import id.calltag.app.data.local.CallTagDatabase
+import id.calltag.app.data.local.ReportEvidenceStore
 import id.calltag.app.data.preferences.CallTagPreferences
 import id.calltag.app.data.remote.NetworkModule
 import id.calltag.app.data.repository.CallTagRepository
 import id.calltag.app.service.CallerIdNotifier
 import id.calltag.app.work.PendingReportWorker
 import id.calltag.app.work.SyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class CallTagApplication : Application() {
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database: CallTagDatabase by lazy {
         CallTagDatabase.getInstance(this)
@@ -30,7 +36,9 @@ class CallTagApplication : Application() {
             preferences = preferences,
             pendingReportDao = database.pendingReportDao(),
             pendingDisputeDao = database.pendingDisputeDao(),
-            syncStateDao = database.syncStateDao()
+            syncStateDao = database.syncStateDao(),
+            reportEvidenceStore = ReportEvidenceStore(this),
+            schedulePendingReports = { PendingReportWorker.enqueue(this) }
         )
     }
 
@@ -39,6 +47,7 @@ class CallTagApplication : Application() {
         NetworkModule.init(preferences)
         // Inisialisasi database (memicu offline seed awal) & notification channel
         database
+        applicationScope.launch { runCatching { repository.cleanUpReportEvidence() } }
         CallerIdNotifier.ensureNotificationChannel(this)
         SyncWorker.schedulePeriodic(this)
         PendingReportWorker.enqueue(this)

@@ -95,7 +95,9 @@ object OfflineSeedData {
             whatsappNumber = "+628990997113",
             whatsappTemplate = "Halo Posko Damkar DKI Jakarta, saya membutuhkan bantuan darurat kebakaran/evakuasi di lokasi: ",
             capabilitiesSummary = "Pemadaman Kebakaran, Evakuasi Ular/Sarang Tawon, Cincin Tersangkut",
-            address = "Jl. KH. Zainul Arifin No.71, Gambir, Jakarta Pusat"
+            address = "Jl. KH. Zainul Arifin No.71, Gambir, Jakarta Pusat",
+            latitude = -6.1615,
+            longitude = 106.8131
         ),
         EmergencyContact(
             code = "ID-JK-JKT-POLISI-01",
@@ -110,7 +112,9 @@ object OfflineSeedData {
             whatsappNumber = "+62811998110",
             whatsappTemplate = "Halo SPKT Kepolisian Jakarta, saya ingin melaporkan kejadian darurat di lokasi: ",
             capabilitiesSummary = "Patroli Cepat Kamtibmas & Laporan Polisi (LP) Kejahatan Siber",
-            address = "Jl. Garut No.1, Menteng, Jakarta Pusat"
+            address = "Jl. Garut No.1, Menteng, Jakarta Pusat",
+            latitude = -6.2018,
+            longitude = 106.8384
         ),
         EmergencyContact(
             code = "ID-JB-BDG-DAMKAR-01",
@@ -125,7 +129,9 @@ object OfflineSeedData {
             whatsappNumber = "+62811207113",
             whatsappTemplate = "Halo Posko Diskar PB Kota Bandung, mohon bantuan darurat kebakaran/rescue di lokasi: ",
             capabilitiesSummary = "Pemadaman Kebakaran, Animal Rescue (Ular/Tawon), Pelepasan Cincin & Pohon Tumbang",
-            address = "Jl. Sukabumi No.17, Batununggal, Kota Bandung"
+            address = "Jl. Sukabumi No.17, Batununggal, Kota Bandung",
+            latitude = -6.9175,
+            longitude = 107.6365
         ),
         EmergencyContact(
             code = "ID-JB-BDG-POLISI-01",
@@ -140,7 +146,9 @@ object OfflineSeedData {
             whatsappNumber = "+6282130201996",
             whatsappTemplate = "Halo Polrestabes Bandung, mohon bantuan kepolisian darurat di lokasi: ",
             capabilitiesSummary = "Patroli Cepat Kamtibmas & SPKT 24 Jam Kota Bandung",
-            address = "Jl. Merdeka No.18-21, Sumur Bandung, Kota Bandung"
+            address = "Jl. Merdeka No.18-21, Sumur Bandung, Kota Bandung",
+            latitude = -6.9126,
+            longitude = 107.6098
         ),
         EmergencyContact(
             code = "ID-JI-SBY-DAMKAR-01",
@@ -155,7 +163,9 @@ object OfflineSeedData {
             whatsappNumber = "+6281131112112",
             whatsappTemplate = "Halo Command Center 112 / Damkar Surabaya, mohon bantuan darurat di lokasi: ",
             capabilitiesSummary = "Respons Cepat Kebakaran < 7 Menit & Evakuasi Darurat Non-Kebakaran",
-            address = "Jl. Pasar Turi No.21, Bubutan, Kota Surabaya"
+            address = "Jl. Pasar Turi No.21, Bubutan, Kota Surabaya",
+            latitude = -7.2458,
+            longitude = 112.7297
         ),
         EmergencyContact(
             code = "ID-JT-SMG-DAMKAR-01",
@@ -170,7 +180,9 @@ object OfflineSeedData {
             whatsappNumber = "+628112700113",
             whatsappTemplate = "Halo Posko Damkar Kota Semarang, mohon bantuan pemadaman/evakuasi darurat di lokasi: ",
             capabilitiesSummary = "Pemadaman Kebakaran, Evakuasi Ular, Sarang Tawon, & Penyelamatan Warga",
-            address = "Jl. Madukoro Raya No.6, Semarang Barat, Kota Semarang"
+            address = "Jl. Madukoro Raya No.6, Semarang Barat, Kota Semarang",
+            latitude = -6.9806,
+            longitude = 110.3958
         ),
         EmergencyContact(
             code = "ID-YO-YGY-DAMKAR-01",
@@ -184,7 +196,9 @@ object OfflineSeedData {
             whatsappNumber = "+628112700113",
             whatsappTemplate = "Halo Posko Damkarmat Kota Yogyakarta, mohon bantuan darurat di lokasi: ",
             capabilitiesSummary = "Pemadaman Kebakaran • Evakuasi Ular & Sarang Tawon • Penyelamatan Non-Kebakaran",
-            address = "Jl. Kenari No.56, Umbulharjo, Kota Yogyakarta"
+            address = "Jl. Kenari No.56, Umbulharjo, Kota Yogyakarta",
+            latitude = -7.7998,
+            longitude = 110.3911
         ),
         EmergencyContact(
             code = "ID-JB-BDG-RS-01",
@@ -199,7 +213,9 @@ object OfflineSeedData {
             whatsappNumber = "+628112442119",
             whatsappTemplate = "Halo PSC 119 / IGD RSHS Bandung, butuh ambulans darurat di lokasi: ",
             capabilitiesSummary = "IGD Rujukan Utama Jawa Barat 24 Jam • Penjemputan Ambulans Medis",
-            address = "Jl. Pasteur No.38, Sukajadi, Kota Bandung"
+            address = "Jl. Pasteur No.38, Sukajadi, Kota Bandung",
+            latitude = -6.8969,
+            longitude = 107.5988
         ),
         EmergencyContact(
             code = "ID-JK-JKT-RS-01",
@@ -214,7 +230,9 @@ object OfflineSeedData {
             whatsappNumber = "+628111922119",
             whatsappTemplate = "Halo AGD Dinkes DKI / IGD RSCM, butuh bantuan ambulans segera di lokasi: ",
             capabilitiesSummary = "IGD Rujukan Nasional 24 Jam • Trauma Center • Ambulans Gawat Darurat",
-            address = "Jl. Pangeran Diponegoro No.71, Senen, Jakarta Pusat"
+            address = "Jl. Pangeran Diponegoro No.71, Senen, Jakarta Pusat",
+            latitude = -6.1973,
+            longitude = 106.8468
         ),
         EmergencyContact(
             code = "ID-JI-SBY-POLISI-01",
@@ -228,7 +246,9 @@ object OfflineSeedData {
             whatsappNumber = "+6281133370075",
             whatsappTemplate = "Halo SPKT Polrestabes Surabaya, saya ingin melaporkan kejadian darurat di lokasi: ",
             capabilitiesSummary = "Patroli Cepat Kamtibmas • Penerimaan Laporan Polisi (LP) & Siber",
-            address = "Jl. Sikatan No.1, Krembangan, Kota Surabaya"
+            address = "Jl. Sikatan No.1, Krembangan, Kota Surabaya",
+            latitude = -7.2356,
+            longitude = 112.7371
         ),
         EmergencyContact(
             code = "ID-JI-SBY-RS-01",
@@ -242,7 +262,9 @@ object OfflineSeedData {
             whatsappNumber = "+6281230257400",
             whatsappTemplate = "Halo IGD RSUD Dr. Soetomo / TGC Surabaya, butuh bantuan medis darurat di lokasi: ",
             capabilitiesSummary = "IGD & Pusat Trauma Terpadu • Tim Gerak Cepat (TGC) Ambulans Medis",
-            address = "Jl. Mayjen Prof. Dr. Moestopo No.6-8, Gubeng, Kota Surabaya"
+            address = "Jl. Mayjen Prof. Dr. Moestopo No.6-8, Gubeng, Kota Surabaya",
+            latitude = -7.2682,
+            longitude = 112.7582
         )
     ).map { item ->
         val defaultSourceUrl = when (item.agencyType) {

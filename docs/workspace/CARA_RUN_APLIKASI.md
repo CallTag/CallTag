@@ -229,3 +229,14 @@ Simpan perubahan, lalu ulangi langkah build dan pemasangan untuk [emulator](#lan
 | **Hanya cek apakah kode Android ada error kompilasi** | `./gradlew compileDebugKotlin` |
 | **Jalankan unit test Backend Go** | `cd ~/Documents/Kuliah/Semester5/CallTAG/backend && go test -v ./...` |
 
+
+
+### Alur tag umum dan moderasi laporan
+
+- **Beri #Tag Info Umum:** isi nomor dan nama tag (contoh: Kurir atau Bengkel). Tidak meminta kanal komunikasi atau cerita kejadian, tidak menaikkan skor spam, dan tidak membuat kasus gangguan.
+- **Laporkan Gangguan/Penipuan:** isi nomor, jenis gangguan, kanal komunikasi, serta tag/cerita jika tersedia. Laporan tersimpan dan mendapat satu kasus tinjauan sendiri. Kontribusi reputasi tetap mengikuti perhitungan otomatis; menyetujui laporan tidak otomatis menjadikan nomor berbahaya.
+- **Admin → Antrean → Laporan masuk:** menampilkan maksimal 100 laporan/tag terbaru dalam 24 jam. Tombol **Tinjau laporan** membuka kasus laporan gangguan. **Lihat detail** membuka profil nomor.
+- **Kasus untuk ditinjau:** pilih **Tinjau**, baca bukti, pilih keputusan, isi alasan, lalu **Simpan keputusan**. Terima menyetujui laporan; Tolak mengeluarkan laporan itu dari perhitungan reputasi. Laporan lain pada nomor sama tetap utuh. Kasus selesai dapat dilihat lewat filter Semua status/Diterima/Ditolak.
+- **Minta informasi:** menandai kasus Butuh informasi dan menyimpan alasan sebagai catatan internal. Panel belum mengirim pesan kepada pelapor.
+- **Konfirmasi bahaya:** khusus kasus kandidat bahaya setelah skor ≥70 dan minimal 5 pelapor unik; tidak tersedia untuk laporan biasa.
+- Koreksi menggunakan penolakan, bukan hapus permanen. Bukti, versi keputusan, audit, dan perubahan sinkronisasi tetap tersimpan. Laporan gangguan lama yang belum memiliki kasus dimasukkan ke antrean saat backend dimulai ulang; kasus yang sudah selesai tidak dibuka ulang.

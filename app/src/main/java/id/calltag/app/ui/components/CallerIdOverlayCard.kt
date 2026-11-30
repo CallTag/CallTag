@@ -70,12 +70,12 @@ fun CallerIdOverlayCard(
         "DANGER_SCAM" -> {
             headerBg = Color(0xFF7F1D16)
             cardBg = Color(0xFFC4271F)
-            badgeText = "PERINGATAN PENIPUAN"
+            badgeText = if (phoneTag.moderatorConfirmedDanger) "RISIKO DIKONFIRMASI MODERATOR" else "PERINGATAN PENIPUAN"
         }
         "SPAM" -> {
             headerBg = Color(0xFF7C3611)
             cardBg = Color(0xFFC0561B)
-            badgeText = "TELEPON SPAM"
+            badgeText = if (phoneTag.pendingDangerReview) "DILAPORKAN, BELUM TERVERIFIKASI" else "TELEPON SPAM"
         }
         "SUSPICIOUS" -> {
             headerBg = Color(0xFF6B4A08)
@@ -106,10 +106,11 @@ fun CallerIdOverlayCard(
                     .fillMaxWidth()
                     .background(headerBg)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -252,7 +253,11 @@ fun CallerIdOverlayCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (onRejectSimulatedCall != null && level != "CLEAN") {
+                    if (onRejectSimulatedCall != null &&
+                        displayStatus != LookupDisplayStatus.VERIFIED &&
+                        displayStatus != LookupDisplayStatus.UNKNOWN &&
+                        level != "CLEAN"
+                    ) {
                         Button(
                             onClick = onRejectSimulatedCall,
                             modifier = Modifier

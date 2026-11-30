@@ -81,7 +81,9 @@ data class LookupDataDto(
     @SerializedName("total_reports") val totalReports: Int = 0,
     @SerializedName("recent_reports") val recentReports: List<SpamReportItemDto> = emptyList(),
     @SerializedName("last_reported_at") val lastReportedAt: String? = null,
-    @SerializedName("pending_danger_review") val pendingDangerReview: Boolean = false
+    @SerializedName("pending_danger_review") val pendingDangerReview: Boolean = false,
+    @SerializedName("moderator_confirmed_danger") val moderatorConfirmedDanger: Boolean = false,
+    @SerializedName("moderator_confirmed_at") val moderatorConfirmedAt: String? = null
 )
 
 data class PhoneReportsDataDto(
@@ -100,7 +102,9 @@ data class ReportRequestDto(
     @SerializedName("category_code") val categoryCode: String,
     @SerializedName("custom_tag") val customTag: String,
     @SerializedName("comment") val comment: String,
-    @SerializedName("call_type") val callType: String = "CELLULAR_CALL"
+    @SerializedName("call_type") val callType: String = "CELLULAR_CALL",
+    @SerializedName("occurred_on") val occurredOn: String? = null,
+    @SerializedName("evidence_image") val evidenceImage: String? = null
 )
 
 data class PhoneTagDto(
@@ -117,7 +121,10 @@ data class PhoneTagDto(
     @SerializedName("tags") val tags: List<TagCountDto> = emptyList(),
     @SerializedName("unique_reporters") val uniqueReporters: Int = 0,
     @SerializedName("total_reports") val totalReports: Int = 0,
-    @SerializedName("sync_version") val syncVersion: Long = 0L
+    @SerializedName("sync_version") val syncVersion: Long = 0L,
+    @SerializedName("pending_danger_review") val pendingDangerReview: Boolean = false,
+    @SerializedName("moderator_confirmed_danger") val moderatorConfirmedDanger: Boolean = false,
+    @SerializedName("moderator_confirmed_at") val moderatorConfirmedAt: String? = null
 )
 
 data class OfficialChannelLinksDto(

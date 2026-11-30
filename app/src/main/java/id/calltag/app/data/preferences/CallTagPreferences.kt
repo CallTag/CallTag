@@ -238,6 +238,19 @@ class CallTagPreferences(private val context: Context) {
         }
     }
 
+    suspend fun purgeAccountPreferences(sessionId: String, ownedReportIds: List<Long>) {
+        if (ownedReportIds.isNotEmpty()) {
+            authPrefs.edit().apply {
+                ownedReportIds.forEach { remove("report_owner_$it") }
+            }.commit()
+        }
+        if (sessionId.isNotBlank()) {
+            context.dataStore.edit { prefs ->
+                prefs.remove(stringSetPreferencesKey("personal_whitelist_$sessionId"))
+            }
+        }
+    }
+
     suspend fun saveAuthToken(token: String) {
         cachedAccessToken = token
         authPrefs.edit().putString(PREF_ACCESS_TOKEN, token).apply()

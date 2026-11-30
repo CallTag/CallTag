@@ -66,5 +66,14 @@ data class CachedPhoneTag(
     val serverVersion: Long = 0L,
 
     @ColumnInfo(name = "verified_label")
-    val verifiedLabel: String? = null
+    val verifiedLabel: String? = null,
+
+    @ColumnInfo(name = "pending_danger_review", defaultValue = "0")
+    val pendingDangerReview: Boolean = false,
+
+    @ColumnInfo(name = "moderator_confirmed_danger", defaultValue = "0")
+    val moderatorConfirmedDanger: Boolean = false,
+
+    @ColumnInfo(name = "moderator_confirmed_at")
+    val moderatorConfirmedAt: String? = null
 )

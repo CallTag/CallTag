@@ -1,26 +1,41 @@
 package id.calltag.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.toArgb
-import androidx.core.view.WindowCompat
-import id.calltag.app.ui.theme.CallTagDesign
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.calltag.app.ui.MainScaffold
+import id.calltag.app.ui.theme.CallTagDesign
 import id.calltag.app.ui.theme.CallTagTheme
 import id.calltag.app.ui.viewmodel.CallTagMainViewModel
 
 class MainActivity : ComponentActivity() {
 
+    private var screenedRequestCounter = 0
+    private val pendingScreenedPhone = mutableStateOf<Pair<Int, String>?>(null)
+    private val focusSearchToken = mutableIntStateOf(0)
+
+    private fun consumeScreenedPhone(source: Intent?) {
+        val phone = source?.getStringExtra("screened_phone")?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        source.removeExtra("screened_phone")
+        screenedRequestCounter += 1
+        pendingScreenedPhone.value = screenedRequestCounter to phone
+        focusSearchToken.intValue += 1
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as CallTagApplication
-        val screenedPhoneExtra = intent?.getStringExtra("screened_phone")
+        consumeScreenedPhone(intent)
 
         setContent {
             val mainViewModel: CallTagMainViewModel = viewModel(
@@ -29,9 +44,11 @@ class MainActivity : ComponentActivity() {
                     preferences = app.preferences
                 )
             )
-            LaunchedEffect(screenedPhoneExtra) {
-                if (!screenedPhoneExtra.isNullOrBlank()) {
-                    mainViewModel.performPhoneLookup(screenedPhoneExtra)
+            val screenedRequest = pendingScreenedPhone.value
+            LaunchedEffect(screenedRequest) {
+                screenedRequest?.let { (_, phone) ->
+                    mainViewModel.performPhoneLookup(phone)
+                    pendingScreenedPhone.value = null
                 }
             }
 
@@ -47,8 +64,17 @@ class MainActivity : ComponentActivity() {
                         isAppearanceLightNavigationBars = !isDarkMode
                     }
                 }
-                MainScaffold(viewModel = mainViewModel)
+                MainScaffold(
+                    viewModel = mainViewModel,
+                    focusSearchToken = focusSearchToken.intValue
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeScreenedPhone(intent)
     }
 }

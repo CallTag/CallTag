@@ -28,7 +28,7 @@ object RolePermissionManager {
             roleManager?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true &&
                 roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
         } else {
-            hasRuntimePermissions(context)
+            false
         }
     }
 
@@ -50,12 +50,7 @@ object RolePermissionManager {
      * Daftar runtime permission wajib berdasarkan versi SDK Android perangkat.
      */
     fun getRequiredRuntimePermissions(): Array<String> {
-        val list = mutableListOf(
-            Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.ANSWER_PHONE_CALLS,
-            Manifest.permission.CALL_PHONE
-        )
+        val list = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             list.add(Manifest.permission.POST_NOTIFICATIONS)
         }

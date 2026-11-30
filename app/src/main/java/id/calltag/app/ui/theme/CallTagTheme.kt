@@ -211,10 +211,14 @@ object CallTagDesign {
         }
     }
 
-    fun reputationLabel(reputationLevel: String): String {
+    fun reputationLabel(
+        reputationLevel: String,
+        pendingDangerReview: Boolean = false,
+        moderatorConfirmedDanger: Boolean = false
+    ): String {
         return when (reputationLevel.uppercase()) {
-            "DANGER_SCAM" -> "Bahaya Penipuan"
-            "SPAM" -> "Telepon Spam"
+            "DANGER_SCAM" -> if (moderatorConfirmedDanger) "Risiko dikonfirmasi moderator" else "Bahaya Penipuan"
+            "SPAM" -> if (pendingDangerReview) "Dilaporkan, belum terverifikasi" else "Telepon Spam"
             "SUSPICIOUS" -> "Perlu Waspada"
             "VERIFIED" -> "Terverifikasi Resmi"
             "CLEAN" -> "Pernah Dicek"

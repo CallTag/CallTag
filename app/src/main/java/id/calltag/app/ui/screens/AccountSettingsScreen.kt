@@ -212,6 +212,28 @@ fun AccountSettingsScreen(
                             is UiLoadState.Error -> AccountBody(state.message)
                             is UiLoadState.Success -> {
                                 state.data.email.takeIf { it.isNotBlank() }?.let { AccountBody(it) }
+                                val quota = state.data.quotaRemaining
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(CallTagRadius.md),
+                                    color = colors.surfaceSubtle,
+                                    border = BorderStroke(1.dp, colors.borderSubtle)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(CallTagSpacing.sm),
+                                        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+                                    ) {
+                                        Text(
+                                            text = "Sisa kuota pengiriman",
+                                            color = colors.textPrimary,
+                                            fontSize = CallTagType.label,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        QuotaRow("Laporan (5 menit terakhir)", quota.reports5mRemaining)
+                                        QuotaRow("Laporan (24 jam terakhir)", quota.reports24hRemaining)
+                                        QuotaRow("Sanggahan (24 jam terakhir)", quota.disputes24hRemaining)
+                                    }
+                                }
                             }
                             else -> AccountBody("Profil akun belum dimuat.")
                         }
@@ -294,7 +316,9 @@ fun AccountSettingsScreen(
                         (googleError ?: (profile as? UiLoadState.Error)?.message)?.let { AccountBody(it) }
                         } else {
                             OutlinedTextField(value = whitelistPhone, onValueChange = { whitelistPhone = it }, label = { Text("Nomor kenalan, kurir, atau kantor") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, shape = RoundedCornerShape(CallTagRadius.md), modifier = Modifier.fillMaxWidth())
-                            AccountButton("Tambah pengecualian", enabled = whitelistPhone.isNotBlank()) { viewModel.addToWhitelist(whitelistPhone); whitelistPhone = "" }
+                            AccountButton("Tambah pengecualian", enabled = whitelistPhone.isNotBlank()) {
+                                viewModel.addToWhitelist(whitelistPhone) { whitelistPhone = "" }
+                            }
                             if (whitelist.isEmpty()) AccountBody("Belum ada nomor dalam daftar pengecualian.")
                             message?.let { AccountBody(it) }
                             whitelist.sorted().forEach { number ->
@@ -339,8 +363,13 @@ fun AccountSettingsScreen(
                         OutlinedTextField(value = description, onValueChange = { description = it.take(3000); copied = false }, label = { Text("Deskripsi dan langkah kejadian") }, minLines = 3, shape = RoundedCornerShape(CallTagRadius.md), modifier = Modifier.fillMaxWidth())
                         AccountBody("CallTag ${BuildConfig.VERSION_NAME} · ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
                         AccountButton(if (copied) "Template tersalin" else "Salin template") {
-                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Feedback CallTag", feedback))
-                            copied = true
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Feedback CallTag", feedback))
+                                copied = true
+                            } else {
+                                Toast.makeText(context, "Clipboard tidak tersedia di perangkat ini.", Toast.LENGTH_SHORT).show()
+                            }
                         }
                         AccountButton("Bagikan via Email / WhatsApp", outlined = true, enabled = description.isNotBlank()) {
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -457,4 +486,24 @@ private fun PermissionSetting(label: String, active: Boolean, onClick: () -> Uni
 @Composable
 private fun ReputationGuide(text: String, color: androidx.compose.ui.graphics.Color) {
     Text(text, color = color, fontSize = CallTagType.body)
+}
+
+@Composable
+private fun QuotaRow(label: String, remaining: Int) {
+    val colors = CallTagDesign.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+        Text(
+            text = "$remaining",
+            style = CallTagDesign.monoStyle(
+                fontSize = CallTagType.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary
+            )
+        )
+    }
 }

@@ -15,7 +15,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -35,6 +37,17 @@ object CallerIdNotifier {
 
     const val CHANNEL_ID_CALLER_ALERT = "calltag_high_priority_caller_id"
     private const val NOTIFICATION_ID_BASE = 7000
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeOverlayView: View? = null
+    private var activeDismissRunnable: Runnable? = null
+
+    private fun Context.dpToPx(dp: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, resources.displayMetrics).toInt()
+
+    private fun Context.statusBarHeightPx(): Int {
+        val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (resId > 0) resources.getDimensionPixelSize(resId) else dpToPx(28f)
+    }
 
     fun ensureNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -59,10 +72,9 @@ object CallerIdNotifier {
         wasAutoBlocked: Boolean,
         showNotification: Boolean
     ) {
-        if (showNotification) {
-            ensureNotificationChannel(context)
-            showHeadsUpNotification(context, phoneTag, wasAutoBlocked)
-        }
+        if (!showNotification) return
+        ensureNotificationChannel(context)
+        showHeadsUpNotification(context, phoneTag, wasAutoBlocked)
         if (Settings.canDrawOverlays(context)) {
             showOverlayBanner(context, phoneTag, wasAutoBlocked)
         }
@@ -92,9 +104,13 @@ object CallerIdNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val isVerified = !phoneTag.verifiedLabel.isNullOrBlank()
         val statusPrefix = when {
+            isVerified -> "TERVERIFIKASI RESMI"
             wasAutoBlocked -> "DIBLOKIR OTOMATIS"
+            phoneTag.reputationLevel == "DANGER_SCAM" && phoneTag.moderatorConfirmedDanger -> "RISIKO DIKONFIRMASI MODERATOR"
             phoneTag.reputationLevel == "DANGER_SCAM" -> "BAHAYA SCAM"
+            phoneTag.reputationLevel == "SPAM" && phoneTag.pendingDangerReview -> "DILAPORKAN, BELUM TERVERIFIKASI"
             phoneTag.reputationLevel == "SPAM" -> "PERINGATAN SPAM"
             else -> "NOMOR DILAPORKAN"
         }
@@ -103,27 +119,37 @@ object CallerIdNotifier {
         val body = buildString {
             append("Nomor: ${phoneTag.phoneE164}\n")
             append("${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\n")
-            append("Kategori: ${phoneTag.primaryCategoryLabel}\n")
-            append("Skor Bahaya: ${phoneTag.spamScore}/100 (${phoneTag.uniqueReporters} pelapor)")
+            if (isVerified) {
+                append("Nomor resmi terverifikasi CallTag.")
+            } else {
+                append("Kategori: ${phoneTag.primaryCategoryLabel}\n")
+                append("Skor Bahaya: ${phoneTag.spamScore}/100 (${phoneTag.uniqueReporters} pelapor)")
+            }
         }
 
-        val accentColor = when (phoneTag.reputationLevel) {
-            "DANGER_SCAM" -> Color.parseColor("#C4271F")
-            "SPAM" -> Color.parseColor("#C0561B")
+        val accentColor = when {
+            isVerified -> Color.parseColor("#0F766E")
+            phoneTag.reputationLevel == "DANGER_SCAM" -> Color.parseColor("#C4271F")
+            phoneTag.reputationLevel == "SPAM" -> Color.parseColor("#C0561B")
             else -> Color.parseColor("#9A6A0B")
         }
 
+        val summaryLine = if (isVerified) {
+            "Nomor resmi terverifikasi • ${phoneTag.phoneE164}"
+        } else {
+            "${phoneTag.primaryCategoryLabel} • Skor ${phoneTag.spamScore}/100"
+        }
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_CALLER_ALERT)
-            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setSmallIcon(if (isVerified) android.R.drawable.ic_dialog_info else android.R.drawable.stat_sys_warning)
             .setContentTitle(title)
-            .setContentText("${phoneTag.primaryCategoryLabel} • Skor ${phoneTag.spamScore}/100")
+            .setContentText(summaryLine)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setColor(accentColor)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .setFullScreenIntent(pendingIntent, true)
             .build()
 
         NotificationManagerCompat.from(context).notify(
@@ -137,35 +163,46 @@ object CallerIdNotifier {
         phoneTag: CachedPhoneTag,
         wasAutoBlocked: Boolean
     ) {
-        val mainHandler = Handler(Looper.getMainLooper())
         mainHandler.post {
             runCatching {
                 val windowManager =
                     context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
 
-                val bgColor = when (phoneTag.reputationLevel) {
-                    "DANGER_SCAM" -> Color.parseColor("#7F1D16")
-                    "SPAM" -> Color.parseColor("#7C3611")
+                // Hapus overlay aktif sebelumnya agar panggilan beruntun tidak menumpuk window.
+                activeDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+                activeOverlayView?.let { old -> runCatching { windowManager.removeView(old) } }
+                activeOverlayView = null
+                activeDismissRunnable = null
+
+                val isVerified = !phoneTag.verifiedLabel.isNullOrBlank()
+                val bgColor = when {
+                    isVerified -> Color.parseColor("#0F766E")
+                    phoneTag.reputationLevel == "DANGER_SCAM" -> Color.parseColor("#7F1D16")
+                    phoneTag.reputationLevel == "SPAM" -> Color.parseColor("#7C3611")
                     else -> Color.parseColor("#6B4A08")
                 }
 
+                val padH = context.dpToPx(16f)
+                val padV = context.dpToPx(12f)
                 val container = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(48, 36, 48, 36)
+                    setPadding(padH, padV, padH, padV)
                     background = GradientDrawable().apply {
                         setColor(bgColor)
-                        cornerRadius = 28f
+                        cornerRadius = context.dpToPx(12f).toFloat()
                     }
                 }
 
-                val badgeText = if (wasAutoBlocked) {
-                    "CALLTAG SPAM GUARD • PANGGILAN DITOLAK OTOMATIS"
-                } else {
-                    "CALLTAG CALLER ID • ${phoneTag.reputationLevel}"
+                val badgeText = when {
+                    isVerified -> "CALLTAG • NOMOR RESMI TERVERIFIKASI"
+                    wasAutoBlocked -> "CALLTAG SPAM GUARD • PANGGILAN DITOLAK OTOMATIS"
+                    phoneTag.reputationLevel == "DANGER_SCAM" && phoneTag.moderatorConfirmedDanger -> "CALLTAG • RISIKO DIKONFIRMASI MODERATOR"
+                    phoneTag.reputationLevel == "SPAM" && phoneTag.pendingDangerReview -> "CALLTAG • DILAPORKAN, BELUM TERVERIFIKASI"
+                    else -> "CALLTAG CALLER ID • ${phoneTag.reputationLevel}"
                 }
 
                 val headerView = TextView(context).apply {
-                    text = badgeText
+                    text = "$badgeText  ✕"
                     setTextColor(Color.parseColor("#FCEDEA"))
                     textSize = 11f
                     setTypeface(typeface, Typeface.BOLD)
@@ -178,8 +215,13 @@ object CallerIdNotifier {
                     setTypeface(typeface, Typeface.BOLD)
                 }
 
+                val detailText = if (isVerified) {
+                    "${phoneTag.phoneE164}\n${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\nKetuk untuk menutup"
+                } else {
+                    "${phoneTag.phoneE164}\n${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\n${phoneTag.primaryCategoryLabel} (Skor: ${phoneTag.spamScore}/100)"
+                }
                 val detailView = TextView(context).apply {
-                    text = "${phoneTag.phoneE164}\n${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\n${phoneTag.primaryCategoryLabel} (Skor: ${phoneTag.spamScore}/100)"
+                    text = detailText
                     setTextColor(Color.WHITE)
                     textSize = 13f
                 }
@@ -195,6 +237,7 @@ object CallerIdNotifier {
                     WindowManager.LayoutParams.TYPE_PHONE
                 }
 
+                @Suppress("DEPRECATION")
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
@@ -205,19 +248,28 @@ object CallerIdNotifier {
                     PixelFormat.TRANSLUCENT
                 ).apply {
                     gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    y = 96
+                    y = context.statusBarHeightPx() + context.dpToPx(8f)
+                }
+
+                val dismissTask = Runnable {
+                    if (activeOverlayView === container) {
+                        runCatching { windowManager.removeView(container) }
+                        activeOverlayView = null
+                        activeDismissRunnable = null
+                    }
                 }
 
                 container.setOnClickListener {
-                    runCatching { windowManager.removeView(container) }
+                    mainHandler.removeCallbacks(dismissTask)
+                    dismissTask.run()
                 }
 
                 windowManager.addView(container, params)
+                activeOverlayView = container
+                activeDismissRunnable = dismissTask
 
                 // Tutup overlay otomatis setelah 8 detik
-                mainHandler.postDelayed({
-                    runCatching { windowManager.removeView(container) }
-                }, 8000L)
+                mainHandler.postDelayed(dismissTask, 8000L)
             }
         }
     }

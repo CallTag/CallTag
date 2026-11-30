@@ -115,6 +115,9 @@ jobs:
       - name: Grant Execute Permission for gradlew
         run: chmod +x gradlew
 
+      - name: Run Unit Tests (Release Quality Gate)
+        run: ./gradlew testDebugUnitTest --stacktrace
+
       - name: Decode Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -132,6 +135,7 @@ jobs:
           VERSION_NAME: ${{ steps.semver.outputs.version_name }}
           VERSION_CODE: ${{ steps.semver.outputs.version_code }}
           BASE_API_URL: ${{ vars.BASE_API_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -141,11 +145,17 @@ jobs:
             -PversionCode="${VERSION_CODE}" \
             --stacktrace
 
-      - name: Prepare Release Artifacts (app-release.apk & app-release.aab)
+      - name: Verify APK Signature and Generate SHA-256 Checksums
         run: |
           mkdir -p release-assets
           cp app/build/outputs/apk/release/app-release.apk release-assets/
           cp app/build/outputs/bundle/release/app-release.aab release-assets/
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose release-assets/app-release.apk
+          fi
+          (cd release-assets && sha256sum app-release.apk app-release.aab > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
 
       - name: Push Release Tag
         env:
@@ -156,7 +166,7 @@ jobs:
           git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
           git push origin "refs/tags/$RELEASE_TAG"
 
-      - name: Create GitHub Release & Upload APK + AAB
+      - name: Create GitHub Release & Upload APK + AAB + Checksums
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.semver.outputs.tag_name }}
@@ -165,6 +175,7 @@ jobs:
           files: |
             release-assets/app-release.apk
             release-assets/app-release.aab
+            release-assets/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

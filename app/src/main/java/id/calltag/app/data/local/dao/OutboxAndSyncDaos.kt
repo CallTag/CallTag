@@ -42,6 +42,9 @@ interface PendingReportDao {
 
     @Query("SELECT COUNT(*) FROM pending_reports WHERE status IN ('PENDING', 'SENDING')")
     suspend fun countPending(): Int
+
+    @Query("SELECT idempotency_key FROM pending_reports WHERE has_evidence_image = 1 AND status IN ('PENDING', 'SENDING', 'PAUSED')")
+    suspend fun getAttachedEvidenceKeys(): List<String>
 }
 
 @Dao
@@ -68,8 +71,14 @@ interface PendingDisputeDao {
     @Query("UPDATE pending_disputes SET status = 'PENDING' WHERE owner_scope = :ownerScope AND status = 'SENDING'")
     suspend fun recoverSendingToPending(ownerScope: String)
 
+    @Query("UPDATE pending_disputes SET status = :status WHERE owner_scope = :ownerScope AND dispute_id = :disputeId")
+    suspend fun updateTrackedStatus(ownerScope: String, disputeId: String, status: String)
+
     @Query("DELETE FROM pending_disputes WHERE local_id = :localId")
     suspend fun deleteById(localId: Long)
+
+    @Query("DELETE FROM pending_disputes WHERE owner_scope = :ownerScope")
+    suspend fun deleteByOwner(ownerScope: String)
 }
 
 @Dao

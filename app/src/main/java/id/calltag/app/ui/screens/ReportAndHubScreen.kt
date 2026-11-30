@@ -1,12 +1,18 @@
 package id.calltag.app.ui.screens
 
+import android.app.DatePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +63,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.calltag.app.data.remote.dto.OfficialChannelDto
+import id.calltag.app.data.remote.dto.ScamCategories
 import id.calltag.app.ui.components.ScreenIntro
 import id.calltag.app.ui.components.AccountAccessGate
 import id.calltag.app.ui.theme.CallTagDesign
@@ -76,7 +85,9 @@ import id.calltag.app.ui.viewmodel.CallTagMainViewModel
 import id.calltag.app.ui.viewmodel.UiLoadState
 import kotlinx.coroutines.launch
 import id.calltag.app.util.PhoneNormalizer
-import id.calltag.app.work.PendingReportWorker
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private data class ScamCategoryChoice(
     val code: String,
@@ -123,10 +134,13 @@ private val CALL_CHANNEL_CHOICES = listOf(
     "WHATSAPP_CHAT" to "WA Chat / SMS"
 )
 
+private val REPORT_DATE_FORMAT = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("id-ID"))
+
 @Composable
 fun ReportAndHubScreen(
     viewModel: CallTagMainViewModel,
     prefilledPhone: String = "",
+    prefilledIsInfoTag: Boolean = false,
     prefillRequestId: Int = 0,
     modifier: Modifier = Modifier,
     onNavigateToAccount: () -> Unit = {}
@@ -135,6 +149,7 @@ fun ReportAndHubScreen(
     val isLoggedIn by viewModel.isLoggedIn.collectAsState()
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
     var targetPhone by rememberSaveable { mutableStateOf(prefilledPhone) }
+    var isInfoTag by rememberSaveable { mutableStateOf(prefilledIsInfoTag) }
 
     var appliedPrefillRequest by rememberSaveable { mutableIntStateOf(-1) }
     val draftState = rememberSaveableStateHolder()
@@ -143,13 +158,15 @@ fun ReportAndHubScreen(
         if (!isLoggedIn) {
             draftState.removeState(0)
             targetPhone = ""
+            isInfoTag = false
         }
     }
 
-    LaunchedEffect(prefilledPhone, prefillRequestId) {
+    LaunchedEffect(prefilledPhone, prefilledIsInfoTag, prefillRequestId) {
         if (prefilledPhone.isNotBlank() && prefillRequestId != appliedPrefillRequest) {
             appliedPrefillRequest = prefillRequestId
             targetPhone = prefilledPhone
+            isInfoTag = prefilledIsInfoTag
             viewModel.resetReportState()
             selectedSubTab = 0
         }
@@ -215,12 +232,17 @@ fun ReportAndHubScreen(
                 viewModel = viewModel,
                 phoneInput = targetPhone,
                 onPhoneChange = { targetPhone = it },
+                isInfoTag = isInfoTag,
+                onInfoTagChange = { info ->
+                    isInfoTag = info
+                    if (info) viewModel.clearReportEvidence()
+                },
                 onSwitchToOfficialHub = { selectedSubTab = 1 }
             )
             1 -> OfficialReportingHubSubScreen(
                 viewModel = viewModel
             )
-            2 -> NumberDisputeSubScreen(
+            2 -> NumberDisputeScreen(
                 viewModel = viewModel
             )
         }
@@ -234,6 +256,8 @@ private fun AddTagReportSubScreen(
     viewModel: CallTagMainViewModel,
     phoneInput: String,
     onPhoneChange: (String) -> Unit,
+    isInfoTag: Boolean,
+    onInfoTagChange: (Boolean) -> Unit,
     onSwitchToOfficialHub: () -> Unit
 ) {
     val colors = CallTagDesign.colors
@@ -241,16 +265,13 @@ private fun AddTagReportSubScreen(
     val recentLogs by viewModel.recentScreeningLogs.collectAsState(initial = emptyList())
     val pendingReports by viewModel.pendingReports.collectAsState(initial = emptyList())
     val submissionState by viewModel.reportSubmissionState.collectAsState()
-
-    LaunchedEffect(submissionState) {
-        val st = submissionState
-        if (st is UiLoadState.Success && st.data.reportId.startsWith("PENDING:")) {
-            PendingReportWorker.enqueue(context)
-        }
+    val evidence by viewModel.reportEvidenceDraft.collectAsState()
+    val evidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.selectReportEvidence(context.contentResolver, uri)
     }
+    val canEditEvidence = submissionState !is UiLoadState.Loading
 
     var selectedCategory by rememberSaveable { mutableStateOf("APK_SNIFFING") }
-    var isInfoTag by rememberSaveable { mutableStateOf(false) }
     var customTag by rememberSaveable { mutableStateOf("") }
     var comment by rememberSaveable { mutableStateOf("") }
     var callType by rememberSaveable { mutableStateOf("WHATSAPP_CALL") }
@@ -264,7 +285,7 @@ private fun AddTagReportSubScreen(
             ScreenIntro(
                 eyebrow = "Laporan komunitas",
                 title = "Beri #Tag nomor",
-                description = "Tambahkan konteks layanan atau laporkan gangguan berdasarkan pengalaman Anda."
+                description = "Beri tag umum pada nomor atau laporkan gangguan berdasarkan pengalaman Anda."
             )
         }
         item {
@@ -272,7 +293,12 @@ private fun AddTagReportSubScreen(
                 listOf(false to "Laporkan Gangguan/Penipuan", true to "Beri #Tag Info Umum").forEach { (info, title) ->
                     Surface(
                         modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action)
-                            .selectable(selected = isInfoTag == info, role = Role.RadioButton, onClick = { isInfoTag = info }),
+                            .selectable(
+                                selected = isInfoTag == info,
+                                enabled = canEditEvidence,
+                                role = Role.RadioButton,
+                                onClick = { onInfoTagChange(info) }
+                            ),
                         shape = RoundedCornerShape(CallTagRadius.md),
                         color = if (isInfoTag == info) colors.brandContainer else colors.surfaceSubtle
                     ) {
@@ -400,38 +426,40 @@ private fun AddTagReportSubScreen(
             }
         }
         item {
-            ReportFormSection(title = if (isInfoTag) "Konteks layanan" else "Ceritakan kejadiannya") {
-                Text(
-                    text = "Dihubungi lewat",
-                    color = colors.textSecondary,
-                    fontSize = CallTagType.bodySmall
-                )
-                FlowRow(
-                    modifier = Modifier.selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
-                ) {
-                    CALL_CHANNEL_CHOICES.forEach { (code, label) ->
-                        val selected = callType == code
-                        Surface(
-                            modifier = Modifier
-                                .heightIn(min = CallTagTouch.action)
-                                .clip(RoundedCornerShape(CallTagRadius.md))
-                                .selectable(selected = selected, role = Role.RadioButton, onClick = { callType = code }),
-                            shape = RoundedCornerShape(CallTagRadius.md),
-                            color = if (selected) colors.brandSolid else colors.surfaceSubtle,
-                            border = BorderStroke(1.dp, if (selected) colors.brandSolid else colors.borderSubtle)
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(CallTagSpacing.sm),
-                                contentAlignment = Alignment.Center
+            ReportFormSection(title = if (isInfoTag) "Nama #Tag" else "Ceritakan kejadiannya") {
+                if (!isInfoTag) {
+                    Text(
+                        text = "Dihubungi lewat",
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.bodySmall
+                    )
+                    FlowRow(
+                        modifier = Modifier.selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                    ) {
+                        CALL_CHANNEL_CHOICES.forEach { (code, label) ->
+                            val selected = callType == code
+                            Surface(
+                                modifier = Modifier
+                                    .heightIn(min = CallTagTouch.action)
+                                    .clip(RoundedCornerShape(CallTagRadius.md))
+                                    .selectable(selected = selected, role = Role.RadioButton, onClick = { callType = code }),
+                                shape = RoundedCornerShape(CallTagRadius.md),
+                                color = if (selected) colors.brandSolid else colors.surfaceSubtle,
+                                border = BorderStroke(1.dp, if (selected) colors.brandSolid else colors.borderSubtle)
                             ) {
-                                Text(
-                                    text = label,
-                                    color = if (selected) colors.onBrand else colors.textPrimary,
-                                    fontSize = CallTagType.bodySmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Box(
+                                    modifier = Modifier.padding(CallTagSpacing.sm),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) colors.onBrand else colors.textPrimary,
+                                        fontSize = CallTagType.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -442,19 +470,85 @@ private fun AddTagReportSubScreen(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(CallTagRadius.md),
-                    label = { Text("Nama #Tag (opsional)") },
+                    label = { Text(if (isInfoTag) "Nama #Tag" else "Nama #Tag (opsional)") },
                     placeholder = { Text(if (isInfoTag) "Contoh: Kurir Ekspedisi" else "Contoh: Kurir Paket APK") },
-                    supportingText = { Text("Jika kosong, nama kategori akan dipakai.") }
+                    supportingText = { Text(if (isInfoTag) "Contoh: Kurir, Bengkel, atau Toko roti." else "Jika kosong, nama kategori akan dipakai.") }
                 )
-                OutlinedTextField(
+                if (!isInfoTag) OutlinedTextField(
                     value = comment,
                     onValueChange = { comment = it },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
                     shape = RoundedCornerShape(CallTagRadius.md),
                     label = { Text("Cerita singkat (opsional)") },
-                    placeholder = { Text(if (isInfoTag) "Contoh: Layanan pengiriman paket" else "Contoh: Mengaku kurir dan mengirim file .apk") }
+                    placeholder = { Text("Contoh: Mengaku kurir dan mengirim file APK") },
+                    supportingText = { Text("Jelaskan apa yang terjadi dan apa yang diminta. Deskripsi dapat tampil pada riwayat publik. Hindari data pribadi.") }
                 )
+            }
+        }
+        if (!isInfoTag) item {
+            ReportFormSection(title = "Detail tambahan (opsional)") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                    OutlinedButton(
+                        onClick = {
+                            val selected = evidence.occurredOn ?: LocalDate.now()
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, day -> viewModel.setReportOccurredOn(LocalDate.of(year, month + 1, day)) },
+                                selected.year,
+                                selected.monthValue - 1,
+                                selected.dayOfMonth
+                            ).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+                        },
+                        enabled = canEditEvidence,
+                        modifier = Modifier.heightIn(min = CallTagTouch.action)
+                    ) {
+                        Text(evidence.occurredOn?.format(REPORT_DATE_FORMAT) ?: "Pilih tanggal kejadian")
+                    }
+                    if (evidence.occurredOn != null) {
+                        OutlinedButton(
+                            onClick = { viewModel.setReportOccurredOn(null) },
+                            enabled = canEditEvidence,
+                            modifier = Modifier.heightIn(min = CallTagTouch.action)
+                        ) { Text("Hapus tanggal") }
+                    }
+                }
+
+                Text(
+                    "Gambar hanya untuk moderator. Tutupi OTP, nomor rekening, dan data pribadi sebelum melampirkan tangkapan layar.",
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.bodySmall
+                )
+                evidence.image?.let { image ->
+                    Image(
+                        bitmap = image.preview.asImageBitmap(),
+                        contentDescription = "Pratinjau gambar terlampir",
+                        modifier = Modifier.fillMaxWidth()
+                            .heightIn(max = CallTagTouch.emergency * 3)
+                            .clip(RoundedCornerShape(CallTagRadius.sm)),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+                if (evidence.isLoadingImage) {
+                    Text("Menyiapkan gambar…", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+                }
+                evidence.imageError?.let { error ->
+                    Text(error, color = colors.dangerScam, fontSize = CallTagType.bodySmall)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                    OutlinedButton(
+                        onClick = { evidencePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        enabled = canEditEvidence && !evidence.isLoadingImage,
+                        modifier = Modifier.heightIn(min = CallTagTouch.action)
+                    ) { Text(if (evidence.image == null) "Pilih satu gambar" else "Ganti gambar") }
+                    if (evidence.image != null) {
+                        OutlinedButton(
+                            onClick = viewModel::removeReportEvidenceImage,
+                            enabled = canEditEvidence,
+                            modifier = Modifier.heightIn(min = CallTagTouch.action)
+                        ) { Text("Hapus gambar") }
+                    }
+                }
             }
         }
         item {
@@ -462,13 +556,14 @@ private fun AddTagReportSubScreen(
                 onClick = {
                     viewModel.submitCommunityReport(
                         phone = phoneInput,
-                        categoryCode = if (isInfoTag) "INFO_TAG" else selectedCategory,
+                        categoryCode = if (isInfoTag) ScamCategories.INFO_TAG else selectedCategory,
                         customTag = customTag,
-                        comment = comment,
-                        callType = callType
+                        comment = if (isInfoTag) "" else comment,
+                        callType = if (isInfoTag) "" else callType
                     )
                 },
-                enabled = submissionState !is UiLoadState.Loading && phoneInput.isNotBlank(),
+                enabled = canEditEvidence && !evidence.isLoadingImage && phoneInput.isNotBlank() &&
+                    (!isInfoTag || customTag.isNotBlank()),
                 modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
                 shape = RoundedCornerShape(CallTagRadius.md),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.brandSolid, contentColor = colors.onBrand)
@@ -525,7 +620,11 @@ private fun AddTagReportSubScreen(
                 is UiLoadState.Success -> {
                     val pt = st.data.phoneTag
                     val isQueuedOffline = st.data.reportId.startsWith("PENDING:")
-                    val humanStatus = if (isQueuedOffline) "Antrean Offline" else CallTagDesign.reputationLabel(pt.reputationLevel)
+                    val humanStatus = if (isQueuedOffline) "Antrean Offline" else CallTagDesign.reputationLabel(
+                        pt.reputationLevel,
+                        pendingDangerReview = pt.pendingDangerReview && !pt.isWhitelistedVerified,
+                        moderatorConfirmedDanger = pt.moderatorConfirmedDanger && !pt.isWhitelistedVerified
+                    )
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(CallTagRadius.lg),
@@ -855,23 +954,28 @@ private enum class DisputePage(val title: String) {
 }
 
 @Composable
-private fun NumberDisputeSubScreen(
-    viewModel: CallTagMainViewModel
+internal fun NumberDisputeScreen(
+    viewModel: CallTagMainViewModel,
+    prefilledPhone: String? = null,
+    onBackToSearch: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val colors = CallTagDesign.colors
     val disputeState by viewModel.disputeSubmissionState.collectAsState()
     val pendingDisputes by viewModel.pendingDisputes.collectAsState(initial = emptyList())
     val disputeLookupState by viewModel.disputeLookupState.collectAsState()
 
-    var phone by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf(prefilledPhone.orEmpty()) }
     var ownerName by rememberSaveable { mutableStateOf("") }
     var reason by rememberSaveable { mutableStateOf("") }
     var contactRef by rememberSaveable { mutableStateOf("") }
     var trackDisputeId by rememberSaveable { mutableStateOf("") }
     var trackToken by rememberSaveable { mutableStateOf("") }
 
-    var page by rememberSaveable { mutableStateOf(DisputePage.Overview) }
-    val goBack: () -> Unit = { page = DisputePage.Overview }
+    var page by rememberSaveable {
+        mutableStateOf(if (prefilledPhone == null) DisputePage.Overview else DisputePage.Submit)
+    }
+    val goBack: () -> Unit = onBackToSearch ?: { page = DisputePage.Overview }
     BackHandler(enabled = page != DisputePage.Overview, onBack = goBack)
 
     key(page) {
@@ -962,11 +1066,19 @@ private fun NumberDisputeSubScreen(
                                     contactRef = contactRef
                                 )
                             },
+                            enabled = disputeState !is UiLoadState.Loading &&
+                                phone.isNotBlank() &&
+                                ownerName.isNotBlank() &&
+                                reason.isNotBlank(),
                             modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
                             shape = RoundedCornerShape(CallTagRadius.md),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.brandSolid, contentColor = colors.onBrand)
                         ) {
-                            Text("Kirim pengajuan koreksi", fontSize = CallTagType.subtitle, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (disputeState is UiLoadState.Loading) "Mengirim pengajuan..." else "Kirim pengajuan koreksi",
+                                fontSize = CallTagType.subtitle,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
 
@@ -1050,12 +1162,24 @@ private fun NumberDisputeSubScreen(
                                                     color = colors.brandPrimary
                                                 )
                                             )
+                                            OutlinedButton(
+                                                onClick = {
+                                                    copyToClipboard(
+                                                        context,
+                                                        "ID Sanggahan: ${st.data.disputeId}\nTracking Token: ${st.data.trackingToken}"
+                                                    )
+                                                    Toast.makeText(context, "ID & Tracking Token disalin", Toast.LENGTH_SHORT).show()
+                                                },
+                                                shape = RoundedCornerShape(CallTagRadius.md)
+                                            ) {
+                                                Text("Salin ID & Token", fontSize = CallTagType.label, fontWeight = FontWeight.SemiBold)
+                                            }
                                         }
                                         Text(
                                             text = if (isLocalQueue) {
                                                 "Koneksi tidak tersedia. Pengajuan akan dikirim ulang otomatis saat online."
                                             } else {
-                                                "Status: ${st.data.status}. Simpan Tracking Token di atas untuk mengecek hasil peninjauan."
+                                                "Status: ${disputeStatusLabel(st.data.status)}. Simpan Tracking Token di atas untuk mengecek hasil peninjauan."
                                             },
                                             color = colors.textSecondary,
                                             fontSize = CallTagType.label
@@ -1111,7 +1235,7 @@ private fun NumberDisputeSubScreen(
                                             verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
                                         ) {
                                             Text(
-                                                text = "${ls.data.disputeId} · Status: ${ls.data.status}",
+                                                text = "${ls.data.disputeId} · Status: ${disputeStatusLabel(ls.data.status)}",
                                                 style = CallTagDesign.monoStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.brandPrimary)
                                             )
                                             if (ls.data.resolutionNotes.isNotBlank()) {
@@ -1143,7 +1267,7 @@ private fun NumberDisputeSubScreen(
                                     verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                                 ) {
                                     Text(
-                                        text = "${PhoneNormalizer.maskPhone(item.phoneE164)} · ${item.status}",
+                                        text = "${PhoneNormalizer.maskPhone(item.phoneE164)} · ${disputeStatusLabel(item.status)}",
                                         style = CallTagDesign.monoStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                                     )
                                     if (item.disputeId.isNotBlank()) {
@@ -1233,4 +1357,17 @@ private fun openDialer(context: Context, number: String) {
         }
         context.startActivity(intent)
     }
+}
+
+internal fun disputeStatusLabel(status: String): String = when (status) {
+    "PENDING" -> "Menunggu pengiriman"
+    "SENDING" -> "Sedang dikirim"
+    "FAILED" -> "Gagal dikirim"
+    "OPEN" -> "Menunggu peninjauan"
+    "UNDER_REVIEW" -> "Sedang ditinjau"
+    "PROCESSING" -> "Keputusan sedang diproses"
+    "NEEDS_INFO" -> "Menunggu pemeriksaan lanjutan"
+    "ACCEPTED" -> "Sanggahan diterima"
+    "REJECTED" -> "Sanggahan ditolak"
+    else -> status
 }

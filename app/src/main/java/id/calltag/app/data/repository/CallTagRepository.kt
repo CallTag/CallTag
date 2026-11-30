@@ -1,7 +1,10 @@
 package id.calltag.app.data.repository
 
+import android.util.Base64
 import id.calltag.app.BuildConfig
+import id.calltag.app.data.local.MAX_REPORT_EVIDENCE_BYTES
 import id.calltag.app.data.local.OfflineSeedData
+import id.calltag.app.data.local.ReportEvidenceStore
 import id.calltag.app.data.local.dao.CallScreeningLogDao
 import id.calltag.app.data.local.dao.EmergencyContactDao
 import id.calltag.app.data.local.dao.PendingDisputeDao
@@ -31,6 +34,8 @@ import id.calltag.app.data.remote.dto.ReputationLevels
 import id.calltag.app.data.remote.dto.ScamCategories
 import id.calltag.app.data.remote.dto.SpamReportItemDto
 import id.calltag.app.util.PhoneNormalizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
@@ -39,8 +44,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
+import java.time.LocalDate
 import java.util.UUID
 import kotlin.system.measureNanoTime
 
@@ -115,7 +122,9 @@ class CallTagRepository(
     private val preferences: CallTagPreferences,
     private val pendingReportDao: PendingReportDao? = null,
     private val pendingDisputeDao: PendingDisputeDao? = null,
-    private val syncStateDao: SyncStateDao? = null
+    private val syncStateDao: SyncStateDao? = null,
+    private val reportEvidenceStore: ReportEvidenceStore? = null,
+    private val schedulePendingReports: () -> Unit = {}
 ) {
 
     private val sessionOperations = Mutex()
@@ -316,7 +325,9 @@ class CallTagRepository(
         tagName: String,
         comment: String,
         callType: String = "CELLULAR_CALL",
-        deviceId: String? = null
+        deviceId: String? = null,
+        occurredOn: LocalDate? = null,
+        evidenceJpeg: ByteArray? = null
     ): Result<ReportResponseDto> = sessionOperations.withLock { runCatching {
         val token = ensureDeviceAuthenticated().getOrThrow()
         val owner = preferences.sessionIdSync()
@@ -329,6 +340,10 @@ class CallTagRepository(
         } else {
             ScamCategories.TELEMARKETING
         }
+        val image = evidenceJpeg.takeUnless { validCat == ScamCategories.INFO_TAG }
+        val eventDate = occurredOn.takeUnless { validCat == ScamCategories.INFO_TAG }
+        require(image == null || image.size in 1..MAX_REPORT_EVIDENCE_BYTES) { "Ukuran lampiran melebihi batas." }
+        require(eventDate == null || eventDate.year in 1..9999 && eventDate <= LocalDate.now()) { "Tanggal kejadian tidak valid." }
 
         val now = System.currentTimeMillis()
         val idempotencyKey = UUID.randomUUID().toString()
@@ -345,77 +360,50 @@ class CallTagRepository(
             status = "SENDING",
             attempts = 1,
             createdAtEpochMs = now,
-            updatedAtEpochMs = now
+            updatedAtEpochMs = now,
+            occurredOn = eventDate?.toString(),
+            hasEvidenceImage = image != null
         )
+        if (image != null) {
+            check(pendingReportDao != null && reportEvidenceStore != null) { "Penyimpanan lampiran tidak tersedia." }
+            reportEvidenceStore.save(idempotencyKey, image)
+        }
         if (pendingReportDao != null) {
-            outboxId = pendingReportDao.insert(outboxEntry)
-            preferences.ownReport(outboxId, owner)
+            try {
+                outboxId = withContext(NonCancellable) {
+                    pendingReportDao.insert(outboxEntry).also { preferences.ownReport(it, owner) }
+                }
+            } catch (error: Exception) {
+                if (image != null) reportEvidenceStore?.delete(idempotencyKey)
+                throw error
+            }
         }
 
         val bearer = if (token.isNotBlank()) "Bearer $token" else null
-        val req = ReportRequestDto(
-            phone = normalizedE164,
-            categoryCode = validCat,
-            customTag = tagName.trim(),
-            comment = comment.trim(),
-            callType = callType
-        )
-
-        try {
-            val remoteResult = apiService.submitReport(
+        val remoteResult = try {
+            apiService.submitReport(
                 bearerToken = bearer,
                 deviceId = installId,
                 idempotencyKey = idempotencyKey,
-                request = req
+                request = outboxEntry.toReportRequest(image)
             ).data ?: error("Respons server kosong")
-
-            if (pendingReportDao != null && outboxId > 0L) {
-                pendingReportDao.update(
-                    outboxEntry.copy(
-                        localId = outboxId,
-                        status = "SENT",
-                        remoteReportId = remoteResult.reportId,
-                        lastError = "",
-                        updatedAtEpochMs = System.currentTimeMillis()
-                    )
-                )
-            }
-
-            val pt = remoteResult.phoneTag
-            val cached = CachedPhoneTag(
-                phoneE164 = pt.phoneE164.ifBlank { normalizedE164 },
-                carrier = pt.carrier.ifBlank { "Operator Telekomunikasi Indonesia" },
-                reputationLevel = pt.reputationLevel,
-                spamScore = pt.spamScore,
-                isDanger = pt.isDanger,
-                primaryCategory = pt.primaryCategory,
-                primaryCategoryLabel = pt.primaryCategoryLabel.ifBlank {
-                    PhoneNormalizer.getCategoryDisplayLabel(pt.primaryCategory)
-                },
-                topCommunityLabel = pt.topCommunityLabel.ifBlank { tagName.trim() },
-                tagsSummary = pt.tags.joinToString(", ") { "${it.tag} (${it.count})" },
-                uniqueReporters = pt.uniqueReporters,
-                syncVersion = pt.syncVersion,
-                cachedAtEpochMs = System.currentTimeMillis(),
-                availability = LookupAvailability.AVAILABLE.name,
-                source = "SERVER",
-                fetchedAtEpochMs = System.currentTimeMillis(),
-                expiresAtEpochMs = System.currentTimeMillis() + PhoneNormalizer.CACHE_DISPLAY_TTL_MS,
-                serverVersion = pt.syncVersion,
-                verifiedLabel = if (pt.isWhitelistedVerified) "Nomor Resmi Terverifikasi" else null
-            )
-            phoneTagDao.upsert(cached)
-            remoteResult
+        } catch (e: CancellationException) {
+            if (outboxId > 0L) runCatching(schedulePendingReports)
+            throw e
         } catch (e: HttpException) {
             val code = e.code()
             val permanentClientReject = code in 400..499 && code != 401 && code != 408 && code != 429
             if (permanentClientReject) {
+                if (outboxEntry.hasEvidenceImage) {
+                    runCatching { reportEvidenceStore?.delete(idempotencyKey) }
+                }
                 if (pendingReportDao != null && outboxId > 0L) {
                     pendingReportDao.update(
                         outboxEntry.copy(
                             localId = outboxId,
                             status = "FAILED",
                             attempts = 99,
+                            hasEvidenceImage = false,
                             lastError = "Ditolak server (HTTP $code)",
                             updatedAtEpochMs = System.currentTimeMillis()
                         )
@@ -434,21 +422,90 @@ class CallTagRepository(
                     )
                 )
             }
-            buildQueuedReportResponse(normalizedE164, validCat, tagName.trim(), idempotencyKey)
-        } catch (e: Exception) {
+            return@runCatching buildQueuedReportResponse(normalizedE164, validCat, tagName.trim(), idempotencyKey)
+        } catch (_: Exception) {
             if (pendingReportDao != null && outboxId > 0L) {
                 pendingReportDao.update(
                     outboxEntry.copy(
                         localId = outboxId,
                         status = "PENDING",
-                        lastError = e.message ?: "Offline, menunggu jaringan",
+                        lastError = "Offline, menunggu jaringan",
                         updatedAtEpochMs = System.currentTimeMillis()
                     )
                 )
             }
-            buildQueuedReportResponse(normalizedE164, validCat, tagName.trim(), idempotencyKey)
+            return@runCatching buildQueuedReportResponse(normalizedE164, validCat, tagName.trim(), idempotencyKey)
         }
+
+        markReportSent(outboxEntry.copy(localId = outboxId), remoteResult, attempts = 1)
+        cacheSubmittedReport(remoteResult.phoneTag, normalizedE164, outboxEntry.customTag)
+        remoteResult
     } }
+
+    private fun PendingReportEntity.toReportRequest(image: ByteArray?) = ReportRequestDto(
+        phone = phoneE164,
+        categoryCode = categoryCode,
+        customTag = customTag,
+        comment = comment,
+        callType = callType,
+        occurredOn = occurredOn,
+        evidenceImage = image?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+    )
+
+    private suspend fun markReportSent(item: PendingReportEntity, response: ReportResponseDto, attempts: Int) {
+        if (item.localId == 0L) return
+        withContext(NonCancellable) {
+            pendingReportDao?.update(
+                item.copy(
+                    status = "SENT",
+                    attempts = attempts,
+                    remoteReportId = response.reportId,
+                    lastError = "",
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                    occurredOn = null,
+                    hasEvidenceImage = false
+                )
+            )
+            if (item.hasEvidenceImage) reportEvidenceStore?.delete(item.idempotencyKey)
+        }
+    }
+
+    private suspend fun cacheSubmittedReport(pt: PhoneTagDto, phoneE164: String, fallbackTag: String = "") {
+        val now = System.currentTimeMillis()
+        try {
+            phoneTagDao.upsert(
+                CachedPhoneTag(
+                    phoneE164 = pt.phoneE164.ifBlank { phoneE164 },
+                    carrier = pt.carrier.ifBlank { "Operator Telekomunikasi Indonesia" },
+                    reputationLevel = pt.reputationLevel,
+                    spamScore = pt.spamScore,
+                    isDanger = pt.isDanger,
+                    primaryCategory = pt.primaryCategory,
+                    primaryCategoryLabel = pt.primaryCategoryLabel.ifBlank {
+                        PhoneNormalizer.getCategoryDisplayLabel(pt.primaryCategory)
+                    },
+                    topCommunityLabel = pt.topCommunityLabel.ifBlank { fallbackTag },
+                    tagsSummary = pt.tags.joinToString(", ") { "${it.tag} (${it.count})" },
+                    uniqueReporters = pt.uniqueReporters,
+                    syncVersion = pt.syncVersion,
+                    cachedAtEpochMs = now,
+                    availability = LookupAvailability.AVAILABLE.name,
+                    source = "SERVER",
+                    fetchedAtEpochMs = now,
+                    expiresAtEpochMs = now + PhoneNormalizer.CACHE_DISPLAY_TTL_MS,
+                    serverVersion = pt.syncVersion,
+                    verifiedLabel = if (pt.isWhitelistedVerified) "Nomor Resmi Terverifikasi" else null,
+                    pendingDangerReview = pt.pendingDangerReview && !pt.isWhitelistedVerified,
+                    moderatorConfirmedDanger = pt.moderatorConfirmedDanger && !pt.isWhitelistedVerified,
+                    moderatorConfirmedAt = pt.moderatorConfirmedAt
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Status kirim tetap tersimpan jika cache reputasi gagal diperbarui.
+        }
+    }
 
     private fun buildQueuedReportResponse(
         normalizedE164: String,
@@ -456,6 +513,7 @@ class CallTagRepository(
         tagName: String,
         idempotencyKey: String
     ): ReportResponseDto {
+        if (pendingReportDao != null) runCatching(schedulePendingReports)
         val recommended = OfflineSeedData.getInitialOfficialChannels().filter {
             validCat in it.relatedCategories
         }.ifEmpty { OfflineSeedData.getInitialOfficialChannels() }
@@ -496,101 +554,91 @@ class CallTagRepository(
             dao.update(item.copy(status = "SENDING", updatedAtEpochMs = System.currentTimeMillis()))
             val token = preferences.getAccessTokenSync()
             val bearer = if (token.isNotBlank()) "Bearer $token" else null
-            val req = ReportRequestDto(
-                phone = item.phoneE164,
-                categoryCode = item.categoryCode,
-                customTag = item.customTag,
-                comment = item.comment,
-                callType = item.callType
-            )
-            try {
-                val remote = apiService.submitReport(
+            val remote = try {
+                val image = if (item.hasEvidenceImage) reportEvidenceStore?.read(item.idempotencyKey) else null
+                if (item.hasEvidenceImage && image == null) {
+                    dao.update(item.copy(
+                        status = "FAILED",
+                        attempts = 99,
+                        lastError = "Lampiran tidak tersedia di perangkat. Hapus entri ini dan buat laporan baru.",
+                        updatedAtEpochMs = System.currentTimeMillis()
+                    ))
+                    continue
+                }
+                apiService.submitReport(
                     bearerToken = bearer,
                     deviceId = installId,
                     idempotencyKey = item.idempotencyKey,
-                    request = req
+                    request = item.toReportRequest(image)
                 ).data ?: error("Respons server kosong")
-
-                val now = System.currentTimeMillis()
-                dao.update(
-                    item.copy(
-                        status = "SENT",
-                        attempts = item.attempts + 1,
-                        remoteReportId = remote.reportId,
-                        lastError = "",
-                        updatedAtEpochMs = now
-                    )
-                )
-                val pt = remote.phoneTag
-                if (pt.phoneE164.isNotBlank()) {
-                    phoneTagDao.upsert(
-                        CachedPhoneTag(
-                            phoneE164 = pt.phoneE164,
-                            carrier = pt.carrier.ifBlank { "Operator Telekomunikasi Indonesia" },
-                            reputationLevel = pt.reputationLevel,
-                            spamScore = pt.spamScore,
-                            isDanger = pt.isDanger,
-                            primaryCategory = pt.primaryCategory,
-                            primaryCategoryLabel = pt.primaryCategoryLabel.ifBlank {
-                                PhoneNormalizer.getCategoryDisplayLabel(pt.primaryCategory)
-                            },
-                            topCommunityLabel = pt.topCommunityLabel,
-                            tagsSummary = pt.tags.joinToString(", ") { "${it.tag} (${it.count})" },
-                            uniqueReporters = pt.uniqueReporters,
-                            syncVersion = pt.syncVersion,
-                            cachedAtEpochMs = now,
-                            availability = LookupAvailability.AVAILABLE.name,
-                            source = "SERVER",
-                            fetchedAtEpochMs = now,
-                            expiresAtEpochMs = now + PhoneNormalizer.CACHE_DISPLAY_TTL_MS,
-                            serverVersion = pt.syncVersion,
-                            verifiedLabel = if (pt.isWhitelistedVerified) "Nomor Resmi Terverifikasi" else null
-                        )
-                    )
-                }
-                sentCount++
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: HttpException) {
                 val code = e.code()
                 val permanentReject = code in 400..499 && code != 401 && code != 408 && code != 429
                 val nextAttempts = if (permanentReject) 99 else item.attempts + 1
                 val nextStatus = if (permanentReject || nextAttempts >= 8) "FAILED" else "PENDING"
+                if ((permanentReject || nextStatus == "FAILED") && item.hasEvidenceImage) {
+                    runCatching { reportEvidenceStore?.delete(item.idempotencyKey) }
+                }
                 dao.update(
                     item.copy(
                         status = nextStatus,
                         attempts = nextAttempts,
+                        hasEvidenceImage = if (permanentReject || nextStatus == "FAILED") false else item.hasEvidenceImage,
                         lastError = "HTTP $code",
                         updatedAtEpochMs = System.currentTimeMillis()
                     )
                 )
-            } catch (e: Exception) {
+                continue
+            } catch (_: Exception) {
                 val nextAttempts = item.attempts + 1
                 val nextStatus = if (nextAttempts >= 8) "FAILED" else "PENDING"
                 dao.update(
                     item.copy(
                         status = nextStatus,
                         attempts = nextAttempts,
-                        lastError = e.message ?: "Gagal mengirim ulang",
+                        lastError = "Gagal mengirim ulang",
                         updatedAtEpochMs = System.currentTimeMillis()
                     )
                 )
+                continue
             }
+
+            markReportSent(item, remote, attempts = item.attempts + 1)
+            if (remote.phoneTag.phoneE164.isNotBlank()) cacheSubmittedReport(remote.phoneTag, item.phoneE164)
+            sentCount++
         }
         sentCount
     }
 
     suspend fun retryPendingReport(localId: Long): Int {
-        val dao = pendingReportDao ?: return 0
-        val current = dao.getById(localId) ?: return 0
-        if (!preferences.isLoggedInSync() || preferences.reportOwnerSync(localId) != preferences.sessionIdSync()) return 0
-        dao.update(current.copy(status = "PENDING", attempts = 0, lastError = "", updatedAtEpochMs = System.currentTimeMillis()))
+        sessionOperations.withLock {
+            val dao = pendingReportDao ?: return 0
+            val owner = preferences.sessionIdSync()
+            if (!SessionAccessPolicy.canAccessOwnedReport(owner, preferences.reportOwnerSync(localId))) return 0
+            val current = dao.getById(localId) ?: return 0
+            if (current.status == "SENT") return 0
+            dao.update(current.copy(status = "PENDING", attempts = 0, lastError = "", updatedAtEpochMs = System.currentTimeMillis()))
+        }
         return flushPendingReports()
     }
 
-    suspend fun deletePendingReport(localId: Long) {
+    suspend fun deletePendingReport(localId: Long) = sessionOperations.withLock {
         val owner = preferences.sessionIdSync()
-        if (SessionAccessPolicy.canAccessOwnedReport(owner, preferences.reportOwnerSync(localId))) {
-            pendingReportDao?.deleteById(localId)
+        if (!SessionAccessPolicy.canAccessOwnedReport(owner, preferences.reportOwnerSync(localId))) return@withLock
+        val dao = pendingReportDao ?: return@withLock
+        val item = dao.getById(localId) ?: return@withLock
+        withContext(NonCancellable) {
+            dao.deleteById(localId)
+            if (item.hasEvidenceImage) reportEvidenceStore?.delete(item.idempotencyKey)
         }
+    }
+
+    suspend fun cleanUpReportEvidence() = sessionOperations.withLock {
+        val store = reportEvidenceStore ?: return@withLock
+        val dao = pendingReportDao ?: return@withLock
+        store.deleteUnused(dao.getAttachedEvidenceKeys().toSet())
     }
 
     fun observePendingReports(): Flow<List<PendingReportEntity>> = combine(
@@ -694,6 +742,7 @@ class CallTagRepository(
                     pendingDisputeDao.update(
                         entry.copy(localId = localId, status = "PENDING", lastError = "HTTP $code")
                     )
+                    runCatching(schedulePendingReports)
                 }
                 DisputeResponseDto(
                     disputeId = "PENDING_$localId",
@@ -712,6 +761,7 @@ class CallTagRepository(
                             lastError = e.message ?: "Offline"
                         )
                     )
+                    runCatching(schedulePendingReports)
                 }
                 DisputeResponseDto(
                     disputeId = "PENDING_$localId",
@@ -787,6 +837,7 @@ class CallTagRepository(
         disputeId: String,
         trackingToken: String? = null
     ): Result<DisputeResponseDto> = runCatching {
+        val ownerScope = disputeOwnerScope()
         val cleanedId = disputeId.trim()
         require(cleanedId.isNotBlank()) { "ID sanggahan wajib diisi" }
         val token = preferences.getAccessTokenSync()
@@ -797,7 +848,11 @@ class CallTagRepository(
             trackingToken = tracking,
             bearerToken = bearer
         )
-        resp.data ?: error("Data status sanggahan tidak ditemukan")
+        val result = resp.data ?: error("Data status sanggahan tidak ditemukan")
+        if (result.disputeId == cleanedId && result.status.isNotBlank()) {
+            pendingDisputeDao?.updateTrackedStatus(ownerScope, cleanedId, result.status)
+        }
+        result
     }
 
     /**
@@ -891,7 +946,10 @@ class CallTagRepository(
                         source = "SERVER",
                         fetchedAtEpochMs = now,
                         expiresAtEpochMs = now + PhoneNormalizer.CACHE_DISPLAY_TTL_MS,
-                        serverVersion = syncVer
+                        serverVersion = syncVer,
+                        pendingDangerReview = payload["pending_danger_review"] == true,
+                        moderatorConfirmedDanger = payload["moderator_confirmed_danger"] == true,
+                        moderatorConfirmedAt = payload["moderator_confirmed_at"] as? String
                     )
                 )
             }
@@ -965,14 +1023,12 @@ class CallTagRepository(
             apiService.getLocalEmergencyDirectory().data
         } ?: error("Direktori darurat dari server tidak tersedia")
 
-        // Respons tanpa filter berisi daftar lengkap. Pertahankan kontak nasional cadangan
-        // jika server tidak mengirim daftar nasional yang dapat dipakai.
+        // Respons tanpa filter berisi daftar lengkap. Pertahankan kontak cadangan offline
+        // jika server tidak mengirim daftar nasional atau lokal yang dapat dipakai.
         val national = response.nationalNumbers.map(::mapEmergencyDtoToEntity)
         if (national.isNotEmpty()) emergencyContactDao.replaceScope("NATIONAL", national)
-        emergencyContactDao.replaceScope(
-            "LOCAL",
-            response.localDirectory.map(::mapEmergencyDtoToEntity)
-        )
+        val local = response.localDirectory.map(::mapEmergencyDtoToEntity)
+        if (local.isNotEmpty()) emergencyContactDao.replaceScope("LOCAL", local)
     }
 
     suspend fun authenticateGoogle(idToken: String): Result<Unit> = sessionOperations.withLock {
@@ -1014,6 +1070,7 @@ class CallTagRepository(
      * Laporan teragregasi tetap dianonimkan di server sementara sesi perangkat dihapus.
      */
     suspend fun requestAccountDeletion(): Result<String> = runCatching {
+        val owner = preferences.sessionIdSync()
         val token = ensureDeviceAuthenticated().getOrThrow()
         val bearer = if (token.isNotBlank()) "Bearer $token" else null
         val resp = apiService.deleteMe(
@@ -1023,8 +1080,26 @@ class CallTagRepository(
         if (!resp.isSuccessful) {
             error("Permintaan penghapusan gagal (HTTP ${resp.code()})")
         }
-        logout()
-        "Permintaan penghapusan akun diterima (UU PDP). Token sesi perangkat telah dihapus."
+        withContext(kotlinx.coroutines.NonCancellable) {
+            sessionOperations.withLock {
+                val ownedReports = pendingReportDao?.observeAll()?.first().orEmpty().filter {
+                    SessionAccessPolicy.canAccessOwnedReport(owner, preferences.reportOwnerSync(it.localId))
+                }
+                ownedReports.forEach { rep ->
+                    if (rep.hasEvidenceImage) {
+                        runCatching { reportEvidenceStore?.delete(rep.idempotencyKey) }
+                    }
+                    pendingReportDao?.deleteById(rep.localId)
+                }
+                if (owner.isNotBlank()) {
+                    pendingDisputeDao?.deleteByOwner(owner)
+                    callScreeningLogDao.deleteByOwner(owner)
+                }
+                preferences.purgeAccountPreferences(owner, ownedReports.map { it.localId })
+                preferences.clearSession()
+            }
+        }
+        "Permintaan penghapusan akun diterima (UU PDP). Seluruh data akun dan lampiran lokal telah dihapus dari perangkat."
     }
 
     fun observeNationalEmergencyContacts(): Flow<List<EmergencyContact>> =
@@ -1082,8 +1157,10 @@ class CallTagRepository(
             fetchedAtEpochMs = nowEpochMs,
             expiresAtEpochMs = nowEpochMs + PhoneNormalizer.CACHE_DISPLAY_TTL_MS,
             serverVersion = 0L,
-            // Metadata verifikasi hanya berlaku pada respons langsung; backend belum mengirim expiry.
-            verifiedLabel = null
+            verifiedLabel = dto.verifiedLabel?.takeIf { dto.isWhitelistedVerified && it.isNotBlank() },
+            pendingDangerReview = dto.pendingDangerReview && !dto.isWhitelistedVerified,
+            moderatorConfirmedDanger = dto.moderatorConfirmedDanger && !dto.isWhitelistedVerified,
+            moderatorConfirmedAt = dto.moderatorConfirmedAt
         )
     }
 
@@ -1230,8 +1307,16 @@ class CallTagRepository(
 
             val headline = when (displayStatus) {
                 LookupDisplayStatus.VERIFIED -> "Terverifikasi Resmi: ${entity.verifiedLabel}"
-                LookupDisplayStatus.DANGER_SCAM -> "Terdeteksi Berbahaya (${entity.uniqueReporters} pelapor)"
-                LookupDisplayStatus.SPAM -> "Dilaporkan Sebagai Spam (${entity.uniqueReporters} pelapor)"
+                LookupDisplayStatus.DANGER_SCAM -> if (entity.moderatorConfirmedDanger) {
+                    "Risiko penipuan dikonfirmasi moderator"
+                } else {
+                    "Terdeteksi Berbahaya (${entity.uniqueReporters} pelapor)"
+                }
+                LookupDisplayStatus.SPAM -> if (entity.pendingDangerReview) {
+                    "Dilaporkan, belum terverifikasi"
+                } else {
+                    "Dilaporkan Sebagai Spam (${entity.uniqueReporters} pelapor)"
+                }
                 LookupDisplayStatus.SUSPICIOUS -> "Perlu Waspada (${entity.uniqueReporters} pelapor)"
                 LookupDisplayStatus.CLEAN_OBSERVED -> "Pernah Dicek (Laporan Historis Rendah)"
                 LookupDisplayStatus.UNKNOWN -> "Belum ada data tentang nomor ini"
@@ -1257,7 +1342,11 @@ class CallTagRepository(
             val baseSubtext = when (displayStatus) {
                 LookupDisplayStatus.VERIFIED -> "Nomor tercatat pada direktori resmi terverifikasi."
                 LookupDisplayStatus.DANGER_SCAM -> "Skor risiko ${entity.spamScore.toInt()}/100. Jangan pernah bagikan OTP, PIN, atau pasang file APK."
-                LookupDisplayStatus.SPAM -> "Skor risiko ${entity.spamScore.toInt()}/100. Panggilan promosi/spam berulang dilaporkan komunitas."
+                LookupDisplayStatus.SPAM -> if (entity.pendingDangerReview) {
+                    "Skor risiko ${entity.spamScore.toInt()}/100. Indikasi penipuan masih menunggu peninjauan moderator."
+                } else {
+                    "Skor risiko ${entity.spamScore.toInt()}/100. Panggilan promosi/spam berulang dilaporkan komunitas."
+                }
                 LookupDisplayStatus.SUSPICIOUS -> "Ada indikasi mencurigakan dari komunitas.${lowConfidenceNote}"
                 LookupDisplayStatus.CLEAN_OBSERVED -> "Skor saat ini ${entity.spamScore.toInt()}/100 dari ${entity.uniqueReporters} pelapor historis.${lowConfidenceNote}"
                 LookupDisplayStatus.UNKNOWN -> "Belum ada laporan komunitas. Ketidakadaan laporan bukan jaminan aman."

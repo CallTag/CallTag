@@ -34,8 +34,12 @@ class PendingReportWorker(
             return if (runAttemptCount < 5) Result.retry() else Result.failure()
         }
 
-        val remaining = runCatching { app.database.pendingReportDao().countPending() }.getOrDefault(0)
-        return if (remaining > 0 && runAttemptCount < 5) Result.retry() else Result.success()
+        val remainingReports = runCatching { app.database.pendingReportDao().countPending() }.getOrDefault(0)
+        val ownerScope = app.preferences.sessionIdSync().ifBlank { "unregistered" }
+        val remainingDisputes = runCatching {
+            app.database.pendingDisputeDao().getRetryable(ownerScope, maxAttempts = 8).size
+        }.getOrDefault(0)
+        return if ((remainingReports > 0 || remainingDisputes > 0) && runAttemptCount < 5) Result.retry() else Result.success()
     }
 
     companion object {
@@ -50,7 +54,7 @@ class PendingReportWorker(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.REPLACE, req)
+                .enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
     }
 }
@@ -69,6 +73,7 @@ class SyncWorker(
 
         val syncRes = app.repository.syncDeltaChanges()
         runCatching { app.repository.flushPendingReports() }
+        runCatching { app.repository.flushPendingDisputes() }
         return if (syncRes.isSuccess) {
             Result.success()
         } else if (runAttemptCount < 3) {

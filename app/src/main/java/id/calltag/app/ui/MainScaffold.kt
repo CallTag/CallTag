@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import id.calltag.app.ui.screens.AccountSettingsScreen
 import id.calltag.app.ui.screens.EmergencyScreen
 import id.calltag.app.ui.screens.HomeScreen
+import id.calltag.app.ui.screens.NumberDisputeScreen
 import id.calltag.app.ui.screens.ReportAndHubScreen
 import id.calltag.app.ui.screens.SpamGuardScreen
 import id.calltag.app.ui.theme.CallTagDesign
@@ -74,20 +75,30 @@ private val MAIN_NAV_TABS = listOf(
  */
 @Composable
 fun MainScaffold(
-    viewModel: CallTagMainViewModel
+    viewModel: CallTagMainViewModel,
+    focusSearchToken: Int = 0
 ) {
     val colors = CallTagDesign.colors
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var prefilledReportPhone by rememberSaveable { mutableStateOf("") }
+    var prefilledReportInfoTag by rememberSaveable { mutableStateOf(false) }
 
     var reportRequestId by rememberSaveable { mutableIntStateOf(0) }
     val tabStateHolder = rememberSaveableStateHolder()
     val sessionRevision by viewModel.sessionRevision.collectAsState()
     val sessionKey = remember(sessionRevision) { viewModel.uiSessionKey() }
+    var directDisputePhone by rememberSaveable(sessionKey) { mutableStateOf<String?>(null) }
     LaunchedEffect(sessionKey) {
         prefilledReportPhone = ""
+        prefilledReportInfoTag = false
         reportRequestId = 0
+    }
+    LaunchedEffect(focusSearchToken) {
+        if (focusSearchToken > 0) {
+            directDisputePhone = null
+            selectedTabIndex = 0
+        }
     }
 
     Scaffold(
@@ -147,7 +158,10 @@ fun MainScaffold(
 
                         NavigationBarItem(
                             selected = selected,
-                            onClick = { selectedTabIndex = tab.index },
+                            onClick = {
+                                directDisputePhone = null
+                                selectedTabIndex = tab.index
+                            },
                             icon = {
                                 Icon(
                                     imageVector = tab.icon,
@@ -179,35 +193,50 @@ fun MainScaffold(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            tabStateHolder.SaveableStateProvider(selectedTabIndex) {
-                key(sessionKey) {
-                    when (selectedTabIndex) {
-                        0 -> HomeScreen(
-                            viewModel = viewModel,
-                            onNavigateToAccount = { selectedTabIndex = 4 },
-                            onNavigateToReportWithPhone = { phoneE164 ->
-                                prefilledReportPhone = phoneE164
-                                reportRequestId += 1
-                                selectedTabIndex = 2
-                            }
-                        )
-                        1 -> EmergencyScreen(
-                            viewModel = viewModel
-                        )
-                        2 -> ReportAndHubScreen(
-                            viewModel = viewModel,
-                            prefilledPhone = prefilledReportPhone,
-                            prefillRequestId = reportRequestId,
-                            onNavigateToAccount = { selectedTabIndex = 4 }
-                        )
-                        3 -> SpamGuardScreen(
-                            viewModel = viewModel,
-                            onNavigateToAccount = { selectedTabIndex = 4 }
-                        )
-                        4 -> AccountSettingsScreen(
-                            viewModel = viewModel,
-                            onOpenProtection = { selectedTabIndex = 3 }
-                        )
+            val disputePhone = directDisputePhone
+            if (disputePhone != null) {
+                NumberDisputeScreen(
+                    viewModel = viewModel,
+                    prefilledPhone = disputePhone,
+                    onBackToSearch = { directDisputePhone = null }
+                )
+            } else {
+                tabStateHolder.SaveableStateProvider(selectedTabIndex) {
+                    key(sessionKey) {
+                        when (selectedTabIndex) {
+                            0 -> HomeScreen(
+                                viewModel = viewModel,
+                                onNavigateToAccount = { selectedTabIndex = 4 },
+                                onNavigateToReportWithPhone = { phoneE164, isInfoTag ->
+                                    prefilledReportPhone = phoneE164
+                                    prefilledReportInfoTag = isInfoTag
+                                    reportRequestId += 1
+                                    selectedTabIndex = 2
+                                },
+                                onNavigateToDisputeWithPhone = { phoneE164 ->
+                                    viewModel.resetDisputeState()
+                                    directDisputePhone = phoneE164
+                                }
+                            )
+                            1 -> EmergencyScreen(
+                                viewModel = viewModel
+                            )
+                            2 -> ReportAndHubScreen(
+                                viewModel = viewModel,
+                                prefilledPhone = prefilledReportPhone,
+                                prefilledIsInfoTag = prefilledReportInfoTag,
+                                prefillRequestId = reportRequestId,
+                                onNavigateToAccount = { selectedTabIndex = 4 }
+                            )
+                            3 -> SpamGuardScreen(
+                                viewModel = viewModel,
+                                onNavigateToAccount = { selectedTabIndex = 4 }
+                            )
+                            4 -> AccountSettingsScreen(
+                                viewModel = viewModel,
+                                onOpenProtection = { selectedTabIndex = 3 }
+                            )
+                        }
                     }
                 }
             }

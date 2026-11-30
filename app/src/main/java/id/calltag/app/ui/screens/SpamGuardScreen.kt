@@ -248,7 +248,11 @@ fun SpamGuardScreen(
                 items(dangerScammers, key = { it.phoneE164 }) { scammer ->
                     val badgeColor = CallTagDesign.reputationBadgeColor(scammer.reputationLevel)
                     val containerColor = CallTagDesign.reputationContainerColor(scammer.reputationLevel)
-                    val statusLabel = CallTagDesign.reputationLabel(scammer.reputationLevel)
+                    val statusLabel = CallTagDesign.reputationLabel(
+                        scammer.reputationLevel,
+                        scammer.pendingDangerReview,
+                        scammer.moderatorConfirmedDanger
+                    )
                     val initials = CallTagDesign.callerInitials(scammer.topCommunityLabel, scammer.reputationLevel)
 
                     Column {

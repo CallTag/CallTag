@@ -88,7 +88,7 @@ object NetworkModule {
         synchronized(authLock) {
             if (!prefs.isLoggedInSync()) return null
             val latestToken = prefs.getAccessTokenSync()
-            if (latestToken != failedToken) return null
+            if (latestToken.isNotBlank() && latestToken != failedToken) return latestToken
 
             val base = BuildConfig.BASE_API_URL.trimEnd('/')
             val generation = prefs.sessionGenerationSync()
@@ -97,6 +97,7 @@ object NetworkModule {
                 val refreshJson = gson.toJson(RefreshRequestDto(refreshToken = currentRefresh))
                 val req = okhttp3.Request.Builder()
                     .url("$base/api/v1/auth/refresh")
+                    .header("X-Device-Id", prefs.getOrCreateInstallIdSync())
                     .post(refreshJson.toRequestBody(JSON_MEDIA))
                     .build()
                 val tokenFromRefresh = executeAuthRequest(prefs, req, generation)
@@ -110,6 +111,12 @@ object NetworkModule {
     private fun executeAuthRequest(prefs: CallTagPreferences, req: okhttp3.Request, generation: String): String? {
         return runCatching {
             authHttpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) {
+                    if (prefs.sessionGenerationSync() == generation) {
+                        prefs.clearSessionSync()
+                    }
+                    return@use null
+                }
                 if (!resp.isSuccessful) return@use null
                 val raw = resp.body?.string().orEmpty()
                 if (raw.isBlank()) return@use null

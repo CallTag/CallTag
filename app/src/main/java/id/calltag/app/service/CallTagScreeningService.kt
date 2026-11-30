@@ -79,9 +79,12 @@ class CallTagScreeningService : CallScreeningService() {
                         repository.screenIncomingPhone(normalizedE164)
                     }.getOrNull()
 
+                    val isVerified = !lookupResult?.phoneTag?.verifiedLabel.isNullOrBlank()
                     if (lookupResult == null ||
-                        lookupResult.phoneTag.reputationLevel.equals("CLEAN", ignoreCase = true) ||
-                        lookupResult.phoneTag.reputationLevel.equals("UNKNOWN", ignoreCase = true)
+                        (!isVerified && (
+                            lookupResult.phoneTag.reputationLevel.equals("CLEAN", ignoreCase = true) ||
+                                lookupResult.phoneTag.reputationLevel.equals("UNKNOWN", ignoreCase = true)
+                            ))
                     ) {
                         if (responded.compareAndSet(false, true)) {
                             allowIncomingCall(callDetails)
@@ -91,6 +94,7 @@ class CallTagScreeningService : CallScreeningService() {
 
                     val phoneTag = lookupResult.phoneTag
                     val autoBlockEnabled = preferences.isAutoBlockScammerEnabled()
+                    val showAlert = preferences.showHeadsUpAlertFlow.first()
                     val shouldBlock = PhoneNormalizer.shouldAutoBlock(
                         reputationLevel = phoneTag.reputationLevel,
                         spamScore = phoneTag.spamScore,
@@ -98,17 +102,19 @@ class CallTagScreeningService : CallScreeningService() {
                         autoBlockEnabled = autoBlockEnabled,
                         source = phoneTag.source,
                         fetchedAtEpochMs = phoneTag.fetchedAtEpochMs,
-                        isWhitelisted = !phoneTag.verifiedLabel.isNullOrBlank() ||
+                        isWhitelisted = isVerified ||
                             preferences.isPersonallyWhitelisted(normalizedE164),
                         phoneE164 = phoneTag.phoneE164
                     )
 
                     val maskedPhone = PhoneNormalizer.maskPhone(phoneTag.phoneE164)
-                    Log.i(
-                        TAG,
-                        "Screened call from $maskedPhone: level=${phoneTag.reputationLevel}, " +
-                            "source=${phoneTag.source}, blocked=$shouldBlock"
-                    )
+                    if (BuildConfig.DEBUG) {
+                        Log.i(
+                            TAG,
+                            "Screened call from $maskedPhone: level=${phoneTag.reputationLevel}, " +
+                                "verified=$isVerified, source=${phoneTag.source}, blocked=$shouldBlock"
+                        )
+                    }
 
                     if (responded.compareAndSet(false, true)) {
                         if (shouldBlock) {
@@ -124,27 +130,30 @@ class CallTagScreeningService : CallScreeningService() {
                         }
                     }
 
-                    // Catat ke riwayat lokal Room DB (nomor sudah disamarkan)
-                    repository.recordScreeningLog(
-                        CallScreeningLog(
-                            phoneE164 = maskedPhone,
-                            tagLabel = phoneTag.topCommunityLabel,
-                            categoryCode = phoneTag.primaryCategory,
-                            reputationLevel = phoneTag.reputationLevel,
-                            spamScore = phoneTag.spamScore,
-                            wasBlocked = shouldBlock,
-                            detectionSource = lookupResult.source
-                        ),
-                        owner = historyOwner
-                    )
-
-                    // Tampilkan Heads-Up Notification berprioritas tinggi & Overlay Caller ID bila bukan data fixture palsu
-                    CallerIdNotifier.showCallerAlert(
-                        context = applicationContext,
-                        phoneTag = phoneTag,
-                        wasAutoBlocked = shouldBlock,
-                        showNotification = preferences.showHeadsUpAlertFlow.first()
-                    )
+                    // Jalankan pencatatan riwayat & alert di scope aplikasi agar tidak terpotong onDestroy() Telecom.
+                    val appContext = applicationContext
+                    app.applicationScope.launch {
+                        runCatching {
+                            repository.recordScreeningLog(
+                                CallScreeningLog(
+                                    phoneE164 = maskedPhone,
+                                    tagLabel = phoneTag.topCommunityLabel,
+                                    categoryCode = phoneTag.primaryCategory,
+                                    reputationLevel = if (isVerified) "VERIFIED" else phoneTag.reputationLevel,
+                                    spamScore = phoneTag.spamScore,
+                                    wasBlocked = shouldBlock,
+                                    detectionSource = lookupResult.source
+                                ),
+                                owner = historyOwner
+                            )
+                        }
+                        CallerIdNotifier.showCallerAlert(
+                            context = appContext,
+                            phoneTag = phoneTag,
+                            wasAutoBlocked = shouldBlock,
+                            showNotification = showAlert
+                        )
+                    }
                 }
             } finally {
                 if (responded.compareAndSet(false, true)) {

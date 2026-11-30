@@ -55,7 +55,13 @@ data class PendingReportEntity(
     val createdAtEpochMs: Long = System.currentTimeMillis(),
 
     @ColumnInfo(name = "updated_at_epoch_ms")
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val updatedAtEpochMs: Long = System.currentTimeMillis(),
+
+    @ColumnInfo(name = "occurred_on")
+    val occurredOn: String? = null,
+
+    @ColumnInfo(name = "has_evidence_image", defaultValue = "0")
+    val hasEvidenceImage: Boolean = false
 )
 
 /**

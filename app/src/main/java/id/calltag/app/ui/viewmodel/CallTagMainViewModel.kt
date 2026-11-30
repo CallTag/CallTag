@@ -1,5 +1,7 @@
 package id.calltag.app.ui.viewmodel
 
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -14,11 +16,18 @@ import id.calltag.app.data.remote.dto.DisputeResponseDto
 import id.calltag.app.data.remote.dto.MeResponseDto
 import id.calltag.app.data.remote.dto.OfficialChannelDto
 import id.calltag.app.data.remote.dto.ReportResponseDto
+import id.calltag.app.data.remote.dto.ScamCategories
 import id.calltag.app.data.repository.CallTagRepository
 import id.calltag.app.data.repository.FullPhoneLookupResult
 import id.calltag.app.data.repository.LookupAvailability
 import id.calltag.app.data.repository.OfflineCacheStats
 import id.calltag.app.util.PhoneNormalizer
+import id.calltag.app.util.ReportEvidenceImage
+import id.calltag.app.util.ReportEvidenceImageException
+import id.calltag.app.util.prepareReportEvidence
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
@@ -28,6 +37,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 sealed interface UiLoadState<out T> {
     data object Idle : UiLoadState<Nothing>
@@ -35,6 +46,13 @@ sealed interface UiLoadState<out T> {
     data class Success<T>(val data: T) : UiLoadState<T>
     data class Error(val message: String) : UiLoadState<Nothing>
 }
+
+internal data class ReportEvidenceDraft(
+    val occurredOn: LocalDate? = null,
+    val image: ReportEvidenceImage? = null,
+    val isLoadingImage: Boolean = false,
+    val imageError: String? = null
+)
 
 class CallTagMainViewModel(
     private val repository: CallTagRepository,
@@ -64,6 +82,7 @@ class CallTagMainViewModel(
 
     private val _lookupState = MutableStateFlow<UiLoadState<FullPhoneLookupResult>>(UiLoadState.Idle)
     val lookupState: StateFlow<UiLoadState<FullPhoneLookupResult>> = _lookupState.asStateFlow()
+    private var lookupJob: Job? = null
 
     private val _activeOverlayPreview = MutableStateFlow<FullPhoneLookupResult?>(null)
     val activeOverlayPreview: StateFlow<FullPhoneLookupResult?> = _activeOverlayPreview.asStateFlow()
@@ -115,6 +134,9 @@ class CallTagMainViewModel(
     // Layar 3: Lapor Komunitas, Official Reporting Hub, & Dispute
     private val _reportSubmissionState = MutableStateFlow<UiLoadState<ReportResponseDto>>(UiLoadState.Idle)
     val reportSubmissionState: StateFlow<UiLoadState<ReportResponseDto>> = _reportSubmissionState.asStateFlow()
+    private val _reportEvidenceDraft = MutableStateFlow(ReportEvidenceDraft())
+    internal val reportEvidenceDraft: StateFlow<ReportEvidenceDraft> = _reportEvidenceDraft.asStateFlow()
+    private var reportImageJob: Job? = null
 
     private val _disputeSubmissionState = MutableStateFlow<UiLoadState<DisputeResponseDto>>(UiLoadState.Idle)
     val disputeSubmissionState: StateFlow<UiLoadState<DisputeResponseDto>> = _disputeSubmissionState.asStateFlow()
@@ -125,6 +147,7 @@ class CallTagMainViewModel(
 
     private val _disputeLookupState = MutableStateFlow<UiLoadState<DisputeResponseDto>>(UiLoadState.Idle)
     val disputeLookupState: StateFlow<UiLoadState<DisputeResponseDto>> = _disputeLookupState.asStateFlow()
+    private var disputeLookupJob: Job? = null
 
     private val _officialChannels = MutableStateFlow(OfflineSeedData.getInitialOfficialChannels())
     val officialChannels: StateFlow<List<OfficialChannelDto>> = _officialChannels.asStateFlow()
@@ -162,7 +185,9 @@ class CallTagMainViewModel(
     }
 
     private fun clearPrivateUi() {
+        disputeLookupJob?.cancel()
         _reportSubmissionState.value = UiLoadState.Idle
+        clearReportEvidence()
         _disputeSubmissionState.value = UiLoadState.Idle
         _disputeLookupState.value = UiLoadState.Idle
         _activeOverlayPreview.value = null
@@ -199,10 +224,13 @@ class CallTagMainViewModel(
         }
     }
 
-    fun addToWhitelist(phone: String) {
+    fun addToWhitelist(phone: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             runCatching { preferences.addPersonalWhitelist(phone) }.fold(
-                onSuccess = { _accountActionMessage.value = "Nomor ditambahkan ke pengecualian pribadi." },
+                onSuccess = {
+                    _accountActionMessage.value = "Nomor ditambahkan ke pengecualian pribadi."
+                    onSuccess()
+                },
                 onFailure = { _accountActionMessage.value = it.message }
             )
         }
@@ -246,6 +274,7 @@ class CallTagMainViewModel(
 
     fun performPhoneLookup(rawPhone: String = _searchQuery.value) {
         val cleaned = rawPhone.trim()
+        lookupJob?.cancel()
         if (cleaned.isEmpty()) {
             _lookupState.value = UiLoadState.Error("Masukkan nomor telepon terlebih dahulu (contoh: 081299887766).")
             return
@@ -254,11 +283,10 @@ class CallTagMainViewModel(
         _activeOverlayPreview.value = null
         _lookupState.value = UiLoadState.Loading
 
-        viewModelScope.launch {
+        lookupJob = viewModelScope.launch {
             val result = repository.lookupPhoneFull(cleaned)
             if (result != null) {
                 _lookupState.value = UiLoadState.Success(result)
-                _lastReportedPhoneForCopy.value = result.phoneTag.phoneE164
             } else {
                 _lookupState.value = UiLoadState.Error("Format nomor telepon tidak valid.")
             }
@@ -306,6 +334,7 @@ class CallTagMainViewModel(
         comment: String,
         callType: String
     ) {
+        if (_reportSubmissionState.value == UiLoadState.Loading || _reportEvidenceDraft.value.isLoadingImage) return
         if (!isLoggedIn.value) {
             _reportSubmissionState.value = UiLoadState.Error("Masuk akun untuk mengirim #Tag laporan.")
             return
@@ -317,6 +346,7 @@ class CallTagMainViewModel(
         val effectiveTag = customTag.trim().ifBlank {
             PhoneNormalizer.getCategoryDisplayLabel(categoryCode)
         }
+        val evidence = _reportEvidenceDraft.value.takeUnless { categoryCode == ScamCategories.INFO_TAG }
         _reportSubmissionState.value = UiLoadState.Loading
 
         val session = uiSessionKey()
@@ -326,12 +356,17 @@ class CallTagMainViewModel(
                 categoryCode = categoryCode,
                 tagName = effectiveTag,
                 comment = comment.trim(),
-                callType = callType
+                callType = callType,
+                occurredOn = evidence?.occurredOn,
+                evidenceJpeg = evidence?.image?.jpeg
             )
             if (session != uiSessionKey()) return@launch
             result.fold(
                 onSuccess = { resp ->
-                    _lastReportedPhoneForCopy.value = resp.phoneTag.phoneE164
+                    clearReportEvidence()
+                    if (categoryCode != ScamCategories.INFO_TAG) {
+                        _lastReportedPhoneForCopy.value = resp.phoneTag.phoneE164
+                    }
                     _reportSubmissionState.value = UiLoadState.Success(resp)
                     refreshCacheStats()
                     performPhoneLookup(resp.phoneTag.phoneE164)
@@ -347,6 +382,46 @@ class CallTagMainViewModel(
 
     fun resetReportState() {
         _reportSubmissionState.value = UiLoadState.Idle
+        clearReportEvidence()
+    }
+
+    internal fun selectReportEvidence(resolver: ContentResolver, uri: Uri) {
+        if (!isLoggedIn.value || _reportSubmissionState.value == UiLoadState.Loading) return
+        reportImageJob?.cancel()
+        _reportEvidenceDraft.value = _reportEvidenceDraft.value.copy(isLoadingImage = true, imageError = null)
+        reportImageJob = viewModelScope.launch {
+            try {
+                val image = withContext(Dispatchers.IO) { prepareReportEvidence(resolver, uri) }
+                _reportEvidenceDraft.value = _reportEvidenceDraft.value.copy(image = image, isLoadingImage = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ReportEvidenceImageException) {
+                _reportEvidenceDraft.value = _reportEvidenceDraft.value.copy(
+                    isLoadingImage = false,
+                    imageError = e.message ?: "Pilih gambar lain dengan ukuran lebih kecil."
+                )
+            } catch (_: Exception) {
+                _reportEvidenceDraft.value = _reportEvidenceDraft.value.copy(
+                    isLoadingImage = false,
+                    imageError = "Gambar tidak bisa digunakan. Pilih gambar lain."
+                )
+            }
+        }
+    }
+
+    internal fun setReportOccurredOn(occurredOn: LocalDate?) {
+        if (!isLoggedIn.value || _reportSubmissionState.value == UiLoadState.Loading) return
+        _reportEvidenceDraft.value = _reportEvidenceDraft.value.copy(occurredOn = occurredOn)
+    }
+
+    internal fun removeReportEvidenceImage() {
+        reportImageJob?.cancel()
+        _reportEvidenceDraft.value = _reportEvidenceDraft.value.copy(image = null, isLoadingImage = false, imageError = null)
+    }
+
+    internal fun clearReportEvidence() {
+        reportImageJob?.cancel()
+        _reportEvidenceDraft.value = ReportEvidenceDraft()
     }
 
     fun submitNumberDispute(
@@ -355,6 +430,7 @@ class CallTagMainViewModel(
         reason: String,
         contactRef: String
     ) {
+        if (_disputeSubmissionState.value is UiLoadState.Loading) return
         if (phone.isBlank() || ownerName.isBlank() || reason.isBlank()) {
             _disputeSubmissionState.value = UiLoadState.Error(
                 "Nomor telepon, nama pemilik, dan alasan sanggahan wajib diisi lengkap."
@@ -403,13 +479,14 @@ class CallTagMainViewModel(
     }
 
     fun checkDisputeStatus(disputeId: String, trackingToken: String = "") {
+        disputeLookupJob?.cancel()
         if (disputeId.isBlank()) {
             _disputeLookupState.value = UiLoadState.Error("Masukkan ID sanggahan terlebih dahulu.")
             return
         }
         _disputeLookupState.value = UiLoadState.Loading
         val session = uiSessionKey()
-        viewModelScope.launch {
+        disputeLookupJob = viewModelScope.launch {
             val result = repository.checkDisputeStatus(disputeId, trackingToken)
             if (session != uiSessionKey()) return@launch
             result.fold(
