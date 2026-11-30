@@ -1,5 +1,6 @@
 package id.calltag.app.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -91,6 +92,7 @@ fun SpamGuardScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val loggedIn by viewModel.isLoggedIn.collectAsState()
     val history by viewModel.recentScreeningLogs.collectAsState(initial = emptyList())
+    val personalWhitelist by viewModel.personalWhitelist.collectAsState(initial = emptySet())
     var page by rememberSaveable { mutableStateOf(ProtectionPage.Overview) }
     var callerIdActive by remember { mutableStateOf(RolePermissionManager.isCallScreeningRoleHeld(context)) }
 
@@ -361,6 +363,8 @@ fun SpamGuardScreen(
                         Text("Belum ada riwayat panggilan.", color = colors.textSecondary, fontSize = CallTagType.body)
                     }
                     else -> items(history, key = { it.id }) { entry ->
+                        val isUnmasked = !entry.phoneE164.contains('*')
+                        val alreadyWhitelisted = isUnmasked && entry.phoneE164 in personalWhitelist
                         Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
                             Text(entry.tagLabel.ifBlank { "Panggilan masuk" }, color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
                             Text(entry.phoneE164, style = CallTagDesign.monoStyle(CallTagType.body, color = colors.textSecondary))
@@ -369,6 +373,29 @@ fun SpamGuardScreen(
                                 color = colors.textSecondary,
                                 fontSize = CallTagType.bodySmall
                             )
+                            if (isUnmasked && !entry.reputationLevel.equals("VERIFIED", ignoreCase = true)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (alreadyWhitelisted) {
+                                            viewModel.removeFromWhitelist(entry.phoneE164)
+                                            Toast.makeText(context, "Dihapus dari pengecualian.", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            viewModel.addToWhitelist(entry.phoneE164) {
+                                                Toast.makeText(context, "${entry.phoneE164} ditambahkan ke pengecualian.", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = CallTagTouch.compact),
+                                    shape = RoundedCornerShape(CallTagRadius.md)
+                                ) {
+                                    Text(
+                                        text = if (alreadyWhitelisted) "Hapus dari pengecualian" else "Kecualikan nomor ini",
+                                        color = colors.brandPrimary,
+                                        fontSize = CallTagType.label,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                             HorizontalDivider(color = colors.borderSubtle)
                         }
                     }

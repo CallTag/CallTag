@@ -131,12 +131,14 @@ class CallTagScreeningService : CallScreeningService() {
                     }
 
                     // Jalankan pencatatan riwayat & alert di scope aplikasi agar tidak terpotong onDestroy() Telecom.
+                    // Simpan E.164 asli secara lokal (allowBackup=false & dibersihkan saat hapus akun)
+                    // agar riwayat panggilan dapat diklik untuk cek ulang, lapor, atau pengecualian.
                     val appContext = applicationContext
                     app.applicationScope.launch {
                         runCatching {
                             repository.recordScreeningLog(
                                 CallScreeningLog(
-                                    phoneE164 = maskedPhone,
+                                    phoneE164 = phoneTag.phoneE164,
                                     tagLabel = phoneTag.topCommunityLabel,
                                     categoryCode = phoneTag.primaryCategory,
                                     reputationLevel = if (isVerified) "VERIFIED" else phoneTag.reputationLevel,

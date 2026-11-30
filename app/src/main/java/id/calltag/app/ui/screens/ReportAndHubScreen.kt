@@ -917,7 +917,7 @@ private fun OfficialChannelCard(
                         border = BorderStroke(1.dp, colors.cleanEmerald)
                     ) {
                         Text(
-                            text = "WhatsApp OJK",
+                            text = "WhatsApp Resmi",
                             color = colors.cleanEmerald,
                             fontSize = CallTagType.bodySmall,
                             fontWeight = FontWeight.Bold

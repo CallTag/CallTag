@@ -20,6 +20,7 @@ import id.calltag.app.data.local.entity.SyncStateEntity
 import id.calltag.app.data.preferences.CallTagPreferences
 import id.calltag.app.data.preferences.SessionAccessPolicy
 import id.calltag.app.data.remote.ApiService
+import id.calltag.app.data.remote.extractServerErrorMessage
 import id.calltag.app.data.remote.dto.GoogleLoginRequestDto
 import id.calltag.app.data.remote.dto.DisputeRequestDto
 import id.calltag.app.data.remote.dto.DisputeResponseDto
@@ -392,6 +393,7 @@ class CallTagRepository(
             throw e
         } catch (e: HttpException) {
             val code = e.code()
+            val serverMessage = extractServerErrorMessage(e)
             val permanentClientReject = code in 400..499 && code != 401 && code != 408 && code != 429
             if (permanentClientReject) {
                 if (outboxEntry.hasEvidenceImage) {
@@ -404,12 +406,14 @@ class CallTagRepository(
                             status = "FAILED",
                             attempts = 99,
                             hasEvidenceImage = false,
-                            lastError = "Ditolak server (HTTP $code)",
+                            lastError = serverMessage ?: "Ditolak server (HTTP $code)",
                             updatedAtEpochMs = System.currentTimeMillis()
                         )
                     )
                 }
-                throw IllegalStateException("Laporan ditolak server (HTTP $code): periksa isi laporan atau batas kuota")
+                throw IllegalStateException(
+                    serverMessage ?: "Laporan ditolak server (HTTP $code): periksa isi laporan atau batas kuota"
+                )
             }
 
             if (pendingReportDao != null && outboxId > 0L) {
@@ -417,7 +421,7 @@ class CallTagRepository(
                     outboxEntry.copy(
                         localId = outboxId,
                         status = "PENDING",
-                        lastError = "Menunggu koneksi / server (HTTP $code)",
+                        lastError = serverMessage ?: "Menunggu koneksi / server (HTTP $code)",
                         updatedAtEpochMs = System.currentTimeMillis()
                     )
                 )
@@ -473,10 +477,11 @@ class CallTagRepository(
     private suspend fun cacheSubmittedReport(pt: PhoneTagDto, phoneE164: String, fallbackTag: String = "") {
         val now = System.currentTimeMillis()
         try {
+            val resolvedPhone = pt.phoneE164.ifBlank { phoneE164 }
             phoneTagDao.upsert(
                 CachedPhoneTag(
-                    phoneE164 = pt.phoneE164.ifBlank { phoneE164 },
-                    carrier = pt.carrier.ifBlank { "Operator Telekomunikasi Indonesia" },
+                    phoneE164 = resolvedPhone,
+                    carrier = pt.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(resolvedPhone) },
                     reputationLevel = pt.reputationLevel,
                     spamScore = pt.spamScore,
                     isDanger = pt.isDanger,
@@ -521,7 +526,7 @@ class CallTagRepository(
             reportId = "PENDING:$idempotencyKey",
             phoneTag = PhoneTagDto(
                 phoneE164 = normalizedE164,
-                carrier = "Operator Telekomunikasi Indonesia",
+                carrier = PhoneNormalizer.detectCarrierContext(normalizedE164),
                 reputationLevel = "PENDING_QUEUE",
                 spamScore = 0.0,
                 primaryCategory = validCat,
@@ -575,6 +580,7 @@ class CallTagRepository(
                 throw e
             } catch (e: HttpException) {
                 val code = e.code()
+                val serverMessage = extractServerErrorMessage(e)
                 val permanentReject = code in 400..499 && code != 401 && code != 408 && code != 429
                 val nextAttempts = if (permanentReject) 99 else item.attempts + 1
                 val nextStatus = if (permanentReject || nextAttempts >= 8) "FAILED" else "PENDING"
@@ -586,7 +592,7 @@ class CallTagRepository(
                         status = nextStatus,
                         attempts = nextAttempts,
                         hasEvidenceImage = if (permanentReject || nextStatus == "FAILED") false else item.hasEvidenceImage,
-                        lastError = "HTTP $code",
+                        lastError = serverMessage ?: "HTTP $code",
                         updatedAtEpochMs = System.currentTimeMillis()
                     )
                 )
@@ -719,6 +725,7 @@ class CallTagRepository(
                 remote
             } catch (e: HttpException) {
                 val code = e.code()
+                val serverMessage = extractServerErrorMessage(e)
                 val permanentReject = code in 400..499 && code != 401 && code != 408 && code != 429
                 if (permanentReject) {
                     if (pendingDisputeDao != null && localId > 0L) {
@@ -727,11 +734,11 @@ class CallTagRepository(
                                 localId = localId,
                                 status = "FAILED",
                                 attempts = 99,
-                                lastError = "HTTP $code"
+                                lastError = serverMessage ?: "HTTP $code"
                             )
                         )
                     }
-                    val msg = if (code == 409) {
+                    val msg = serverMessage ?: if (code == 409) {
                         "Sudah terdapat pengajuan sanggahan aktif untuk nomor ini (409 Conflict)."
                     } else {
                         "Pengajuan sanggahan ditolak server (HTTP $code)."
@@ -740,7 +747,7 @@ class CallTagRepository(
                 }
                 if (pendingDisputeDao != null && localId > 0L) {
                     pendingDisputeDao.update(
-                        entry.copy(localId = localId, status = "PENDING", lastError = "HTTP $code")
+                        entry.copy(localId = localId, status = "PENDING", lastError = serverMessage ?: "HTTP $code")
                     )
                     runCatching(schedulePendingReports)
                 }
@@ -807,13 +814,14 @@ class CallTagRepository(
                 )
                 synced++
             } catch (e: HttpException) {
+                val serverMessage = extractServerErrorMessage(e)
                 val permanentReject = e.code() in 400..499 && e.code() != 401 && e.code() != 408 && e.code() != 429
                 val nextAttempts = if (permanentReject) 99 else item.attempts + 1
                 dao.update(
                     item.copy(
                         status = if (permanentReject || nextAttempts >= 8) "FAILED" else "PENDING",
                         attempts = nextAttempts,
-                        lastError = "HTTP ${e.code()}"
+                        lastError = serverMessage ?: "HTTP ${e.code()}"
                     )
                 )
             } catch (e: Exception) {
@@ -843,11 +851,17 @@ class CallTagRepository(
         val token = preferences.getAccessTokenSync()
         val bearer = if (token.isNotBlank()) "Bearer $token" else null
         val tracking = trackingToken?.trim()?.takeIf { it.isNotBlank() }
-        val resp = apiService.getDisputeStatus(
-            disputeId = cleanedId,
-            trackingToken = tracking,
-            bearerToken = bearer
-        )
+        val resp = try {
+            apiService.getDisputeStatus(
+                disputeId = cleanedId,
+                trackingToken = tracking,
+                bearerToken = bearer
+            )
+        } catch (e: HttpException) {
+            throw IllegalStateException(
+                extractServerErrorMessage(e) ?: "Gagal memeriksa status sanggahan (HTTP ${e.code()})"
+            )
+        }
         val result = resp.data ?: error("Data status sanggahan tidak ditemukan")
         if (result.disputeId == cleanedId && result.status.isNotBlank()) {
             pendingDisputeDao?.updateTrackedStatus(ownerScope, cleanedId, result.status)
@@ -928,10 +942,12 @@ class CallTagRepository(
                 val reporters = (payload["unique_reporters"] as? Number)?.toInt() ?: 0
                 val syncVer = (payload["sync_version"] as? Number)?.toLong() ?: item.seq
 
+                val resolvedCarrier = (payload["carrier"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: PhoneNormalizer.detectCarrierContext(phoneE164)
                 phoneTagDao.upsert(
                     CachedPhoneTag(
                         phoneE164 = phoneE164,
-                        carrier = "Operator Telekomunikasi Indonesia",
+                        carrier = resolvedCarrier,
                         reputationLevel = repLevel,
                         spamScore = score,
                         isDanger = isDanger,
