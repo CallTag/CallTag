@@ -52,6 +52,7 @@ import id.calltag.app.ui.viewmodel.CallTagMainViewModel
 import id.calltag.app.ui.viewmodel.UiLoadState
 import id.calltag.app.util.FeedbackDiagnostics
 import id.calltag.app.util.RolePermissionManager
+import id.calltag.app.util.shareCallTagInvite
 
 private enum class AccountPage(val title: String) {
     Overview("Akun"),
@@ -228,6 +229,11 @@ fun AccountSettingsScreen(
                             SettingsMenuRow(AccountPage.Appearance.title) { page = AccountPage.Appearance }
                             HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow("Panduan Penggunaan (Tutorial Singkat)") { showTutorialDialog = true }
+                            HorizontalDivider(color = colors.borderSubtle)
+                            SettingsMenuRow(
+                                "Ajak Teman Kelas Pakai CallTag",
+                                "Bagikan link unduh ke grup WhatsApp"
+                            ) { shareCallTagInvite(context) }
                             HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow(AccountPage.Help.title) { page = AccountPage.Help }
                         }

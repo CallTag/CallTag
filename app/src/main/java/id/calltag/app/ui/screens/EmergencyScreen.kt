@@ -35,7 +35,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,7 +45,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,6 +105,7 @@ fun EmergencyScreen(
     val selectedCity by viewModel.selectedCity.collectAsState()
     val selectedAgencyType by viewModel.selectedAgencyType.collectAsState()
     var verifiedFilter by remember { mutableStateOf("CAMPUS_FIRST") }
+    var verifiedQuery by remember { mutableStateOf("") }
 
     val allLocalContacts by viewModel.localEmergencyContacts.collectAsState()
     val provinceOptions = directoryOptions(allLocalContacts.map { it.province }, "Semua provinsi")
@@ -315,6 +320,22 @@ fun EmergencyScreen(
                     color = colors.textSecondary,
                     fontSize = CallTagType.bodySmall
                 )
+                OutlinedTextField(
+                    value = verifiedQuery,
+                    onValueChange = { verifiedQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(CallTagRadius.md),
+                    placeholder = { Text("Cari BCA, JNE, BAAK, atau nomor…") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textSecondary) },
+                    trailingIcon = {
+                        if (verifiedQuery.isNotBlank()) {
+                            IconButton(onClick = { verifiedQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Hapus pencarian", tint = colors.textSecondary)
+                            }
+                        }
+                    }
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                     items(
                         listOf(
@@ -337,16 +358,24 @@ fun EmergencyScreen(
             }
         }
 
+        val trimmedVerifiedQuery = verifiedQuery.trim()
+        val queryDigits = trimmedVerifiedQuery.filter { it.isDigit() }
         val displayedVerified = when (verifiedFilter) {
             "CAMPUS" -> verifiedDirectory.filter { it.kind == "CAMPUS" }
             "OFFICIAL" -> verifiedDirectory.filter { it.kind == "OFFICIAL" || it.kind == "PUBLIC_SERVICE" }
             "BUSINESS" -> verifiedDirectory.filter { it.kind == "BUSINESS" }
             else -> verifiedDirectory.sortedWith(compareByDescending<id.calltag.app.data.local.entity.CachedVerifiedNumber> { it.kind == "CAMPUS" }.thenBy { it.displayLabel })
+        }.filter { item ->
+            if (trimmedVerifiedQuery.isEmpty()) true
+            else item.displayLabel.contains(trimmedVerifiedQuery, ignoreCase = true) ||
+                item.phoneE164.contains(trimmedVerifiedQuery, ignoreCase = true) ||
+                (queryDigits.isNotEmpty() && item.phoneE164.filter { it.isDigit() }.contains(queryDigits))
         }
         if (displayedVerified.isEmpty()) {
             item {
                 val emptyText = when {
                     verifiedDirectory.isEmpty() -> "Daftar nomor resmi sedang disinkronkan."
+                    trimmedVerifiedQuery.isNotEmpty() -> "Tidak ada layanan resmi/kampus yang cocok dengan \"$trimmedVerifiedQuery\"."
                     verifiedFilter == "CAMPUS" -> "Belum ada nomor kampus yang ditambahkan admin."
                     else -> "Belum ada entri untuk kategori ini."
                 }

@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 import id.calltag.app.util.ClipboardPhoneExtractor
 import id.calltag.app.util.LocalContactChecker
+import id.calltag.app.util.shareCallTagInvite
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -492,6 +493,44 @@ fun HomeScreen(
                         }
                     }
                 )
+            }
+        }
+
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(CallTagRadius.md),
+                color = colors.surfaceCard,
+                border = BorderStroke(1.dp, colors.borderSubtle)
+            ) {
+                Row(
+                    modifier = Modifier.padding(CallTagSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+                    ) {
+                        Text(
+                            text = "Ajak Teman Kelas",
+                            color = colors.textPrimary,
+                            fontSize = CallTagType.body,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Makin banyak teman pakai CallTag, makin lengkap nama penelepon yang langsung muncul.",
+                            color = colors.textSecondary,
+                            fontSize = CallTagType.bodySmall
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { shareCallTagInvite(context) },
+                        shape = RoundedCornerShape(CallTagRadius.md)
+                    ) {
+                        Text("Bagikan", color = colors.brandPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
     }
