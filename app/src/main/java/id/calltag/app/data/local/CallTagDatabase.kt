@@ -13,7 +13,9 @@ import id.calltag.app.data.local.dao.PendingDisputeDao
 import id.calltag.app.data.local.dao.PendingReportDao
 import id.calltag.app.data.local.dao.PhoneTagDao
 import id.calltag.app.data.local.dao.SyncStateDao
+import id.calltag.app.data.local.dao.VerifiedNumberDao
 import id.calltag.app.data.local.entity.CachedPhoneTag
+import id.calltag.app.data.local.entity.CachedVerifiedNumber
 import id.calltag.app.data.local.entity.CallScreeningLog
 import id.calltag.app.data.local.entity.EmergencyContact
 import id.calltag.app.data.local.entity.PendingDisputeEntity
@@ -27,18 +29,20 @@ import kotlinx.coroutines.launch
 @Database(
     entities = [
         CachedPhoneTag::class,
+        CachedVerifiedNumber::class,
         EmergencyContact::class,
         CallScreeningLog::class,
         PendingReportEntity::class,
         PendingDisputeEntity::class,
         SyncStateEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class CallTagDatabase : RoomDatabase() {
 
     abstract fun phoneTagDao(): PhoneTagDao
+    abstract fun verifiedNumberDao(): VerifiedNumberDao
     abstract fun emergencyContactDao(): EmergencyContactDao
     abstract fun callScreeningLogDao(): CallScreeningLogDao
     abstract fun pendingReportDao(): PendingReportDao
@@ -150,6 +154,27 @@ abstract class CallTagDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `verified_numbers` (
+                        `phone_e164` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `display_label` TEXT NOT NULL,
+                        `source_url` TEXT NOT NULL,
+                        `verified_at_epoch_ms` INTEGER NOT NULL,
+                        `expires_at_epoch_ms` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        PRIMARY KEY(`phone_e164`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE cached_phone_tags ADD COLUMN contact_tag_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE call_screening_logs ADD COLUMN action_taken TEXT NOT NULL DEFAULT 'ALLOWED'")
+            }
+        }
+
         fun getInstance(context: Context): CallTagDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -157,7 +182,7 @@ abstract class CallTagDatabase : RoomDatabase() {
                     CallTagDatabase::class.java,
                     "calltag_offline.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
 
                 INSTANCE = instance

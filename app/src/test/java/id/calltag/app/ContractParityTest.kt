@@ -3,6 +3,7 @@ package id.calltag.app
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import id.calltag.app.data.remote.dto.AuthLoginResponseDto
+import id.calltag.app.data.remote.dto.ContactSyncResponseDto
 import id.calltag.app.data.remote.dto.DisputeRequestDto
 import id.calltag.app.data.remote.dto.DisputeResponseDto
 import id.calltag.app.data.remote.dto.LookupDataDto
@@ -49,7 +50,7 @@ class ContractParityTest {
             .getAsJsonObject("components")
             .getAsJsonObject("schemas")
 
-        assertEquals("1.2.0", openApi.getAsJsonObject("info").get("version").asString)
+        assertEquals("1.3.0", openApi.getAsJsonObject("info").get("version").asString)
 
         val openApiCategories = schemas
             .getAsJsonObject("CategoryCode")
@@ -87,6 +88,7 @@ class ContractParityTest {
               "primary_category": "INFO_TAG",
               "primary_category_label": "Informasi Layanan / Peran",
               "top_community_label": "CS Resmi Bank",
+              "contact_tag_count": 3,
               "tags": [{"tag": "CS Resmi Bank", "count": 4}],
               "category_breakdown": {"PINJOL_DC": 0},
               "unique_reporters": 2,
@@ -260,6 +262,13 @@ class ContractParityTest {
             gson.toJson(DisputeRequestDto("08123456789", "PT Uji", "Resmi", "cs@uji.id"))
         ).asJsonObject
         assertEquals("PT Uji", reqDisputeMap.get("owner_name").asString)
+
+        val syncResp = gson.fromJson(
+            """{"accepted":12,"skipped":1,"pruned":2,"total_contributed":40,"last_synced_at":"2026-12-05T00:00:00Z"}""",
+            ContactSyncResponseDto::class.java
+        )
+        assertEquals(12, syncResp.accepted)
+        assertEquals(40, syncResp.totalContributed)
     }
 
     @Test

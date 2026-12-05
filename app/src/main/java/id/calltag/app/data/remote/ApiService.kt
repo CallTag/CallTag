@@ -1,6 +1,10 @@
 package id.calltag.app.data.remote
 
 import id.calltag.app.data.remote.dto.ApiResponseDto
+import id.calltag.app.data.remote.dto.ContactSyncDeleteDto
+import id.calltag.app.data.remote.dto.ContactSyncRequestDto
+import id.calltag.app.data.remote.dto.ContactSyncResponseDto
+import id.calltag.app.data.remote.dto.ContactSyncStatusDto
 import id.calltag.app.data.remote.dto.GoogleLoginRequestDto
 import id.calltag.app.data.remote.dto.AuthLoginResponseDto
 import id.calltag.app.data.remote.dto.DisputeRequestDto
@@ -16,6 +20,7 @@ import id.calltag.app.data.remote.dto.ReportRequestDto
 import id.calltag.app.data.remote.dto.ReportResponseDto
 import id.calltag.app.data.remote.dto.SpamSyncResponseDto
 import id.calltag.app.data.remote.dto.SyncChangesResponseDto
+import id.calltag.app.data.remote.dto.VerifiedNumbersListDto
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -130,4 +135,21 @@ interface ApiService {
 
     @GET("api/v1/stats/public")
     suspend fun getPublicStats(): ApiResponseDto<PublicStatsDto>
+
+    @POST("api/v1/contacts/sync")
+    suspend fun syncContacts(
+        @Body request: ContactSyncRequestDto
+    ): ApiResponseDto<ContactSyncResponseDto>
+
+    @GET("api/v1/contacts/sync/status")
+    suspend fun getContactSyncStatus(): ApiResponseDto<ContactSyncStatusDto>
+
+    @DELETE("api/v1/contacts/sync")
+    suspend fun deleteSyncedContacts(): ApiResponseDto<ContactSyncDeleteDto>
+
+    @GET("api/v1/verified-numbers")
+    suspend fun getVerifiedNumbers(
+        @Query("kind") kind: String? = null,
+        @Query("q") query: String? = null
+    ): ApiResponseDto<VerifiedNumbersListDto>
 }

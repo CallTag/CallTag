@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.calltag.app.data.local.OfflineSeedData
 import id.calltag.app.data.local.entity.CachedPhoneTag
+import id.calltag.app.data.local.entity.CachedVerifiedNumber
 import id.calltag.app.data.local.entity.CallScreeningLog
 import id.calltag.app.data.local.entity.EmergencyContact
 import id.calltag.app.data.local.entity.PendingDisputeEntity
@@ -18,6 +19,9 @@ import id.calltag.app.data.remote.dto.OfficialChannelDto
 import id.calltag.app.data.remote.dto.ReportResponseDto
 import id.calltag.app.data.remote.dto.ScamCategories
 import id.calltag.app.data.repository.CallTagRepository
+import id.calltag.app.data.repository.ContactSyncManager
+import id.calltag.app.data.repository.ContactSyncProgress
+import id.calltag.app.data.repository.ContactSyncSummary
 import id.calltag.app.data.repository.FullPhoneLookupResult
 import id.calltag.app.data.repository.LookupAvailability
 import id.calltag.app.data.repository.OfflineCacheStats
@@ -56,12 +60,44 @@ internal data class ReportEvidenceDraft(
 
 class CallTagMainViewModel(
     private val repository: CallTagRepository,
-    private val preferences: CallTagPreferences
+    private val preferences: CallTagPreferences,
+    private val contactSyncManager: ContactSyncManager? = null
 ) : ViewModel() {
 
     // Pengaturan Tema & Spam Guard
     val isDarkMode: StateFlow<Boolean> = preferences.darkModeFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val onboardingCompletedVersion: StateFlow<Int> = preferences.onboardingCompletedVersionFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, -1)
+    val contactSyncConsentAccepted: StateFlow<Boolean> = preferences.contactSyncConsentAcceptedFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val contactSyncAutoEnabled: StateFlow<Boolean> = preferences.contactSyncAutoEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val lastContactSyncAt: StateFlow<Long> = preferences.lastContactSyncAtFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+    val lastContactSyncCount: StateFlow<Int> = preferences.lastContactSyncCountFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val unknownCallMode: StateFlow<String> = preferences.unknownCallModeFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CallTagPreferences.UNKNOWN_MODE_OFF)
+    val repeatCallerBypass: StateFlow<Boolean> = preferences.repeatCallerBypassFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val courierTagBypass: StateFlow<Boolean> = preferences.courierTagBypassFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val focusModeUntilEpochMs: StateFlow<Long> = preferences.focusModeUntilEpochMsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    private val _contactSyncProgress = MutableStateFlow<ContactSyncProgress?>(null)
+    val contactSyncProgress: StateFlow<ContactSyncProgress?> = _contactSyncProgress.asStateFlow()
+
+    private val _isContactSyncing = MutableStateFlow(false)
+    val isContactSyncing: StateFlow<Boolean> = _isContactSyncing.asStateFlow()
+
+    private val _contactSyncResult = MutableStateFlow<UiLoadState<ContactSyncSummary>>(UiLoadState.Idle)
+    val contactSyncResult: StateFlow<UiLoadState<ContactSyncSummary>> = _contactSyncResult.asStateFlow()
+
+    val verifiedDirectory: StateFlow<List<CachedVerifiedNumber>> =
+        repository.observeActiveVerifiedNumbers()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val isLoggedIn: StateFlow<Boolean> = preferences.isLoggedInFlow
     val sessionDisplayName: StateFlow<String> = preferences.sessionDisplayNameFlow
     val sessionRevision = preferences.sessionRevision
@@ -298,6 +334,33 @@ class CallTagMainViewModel(
     }
 
     fun simulateOverlayByLevel(level: String) {
+        if (level.equals("COMMUNITY", ignoreCase = true)) {
+            val now = System.currentTimeMillis()
+            val sampleTag = CachedPhoneTag(
+                phoneE164 = "+6281234567890",
+                carrier = "Telkomsel (Simpati/Halo)",
+                reputationLevel = "CLEAN",
+                spamScore = 0.0,
+                isDanger = false,
+                primaryCategory = "",
+                primaryCategoryLabel = "Identitas Komunitas",
+                topCommunityLabel = "Budi TI-5A (Ketua Kelas)",
+                tagsSummary = "Budi TI-5A (4), Budi Kosan (1)",
+                uniqueReporters = 0,
+                syncVersion = 0L,
+                source = "FIXTURE",
+                fetchedAtEpochMs = now,
+                expiresAtEpochMs = now + PhoneNormalizer.CACHE_DISPLAY_TTL_MS,
+                contactTagCount = 5
+            )
+            _activeOverlayPreview.value = CallTagRepository.resolveLookupResult(
+                e164 = sampleTag.phoneE164,
+                availability = LookupAvailability.AVAILABLE,
+                entity = sampleTag,
+                lookupLatencyMs = 3.1
+            )
+            return
+        }
         val sampleTag = when (level.uppercase()) {
             "DANGER_SCAM" -> OfflineSeedData.getInitialTopScammers().first { it.reputationLevel == "DANGER_SCAM" }
             "SPAM" -> OfflineSeedData.getInitialTopScammers().first { it.reputationLevel == "SPAM" }
@@ -584,23 +647,106 @@ class CallTagMainViewModel(
     }
 
     fun refreshEmergencyDirectory() {
-        viewModelScope.launch { repository.syncEmergencyDirectory() }
+        viewModelScope.launch {
+            repository.syncEmergencyDirectory()
+            repository.refreshVerifiedNumbersCache()
+        }
+    }
+
+    fun setContactSyncConsent(accepted: Boolean) {
+        viewModelScope.launch { preferences.setContactSyncConsentAccepted(accepted) }
+    }
+
+    fun completeOnboarding(version: Int = 1) {
+        viewModelScope.launch { preferences.setOnboardingCompletedVersion(version) }
+    }
+
+    fun syncDeviceContacts() {
+        val mgr = contactSyncManager ?: return
+        if (_isContactSyncing.value) return
+        _isContactSyncing.value = true
+        _contactSyncResult.value = UiLoadState.Loading
+        _contactSyncProgress.value = null
+        viewModelScope.launch {
+            val res = mgr.syncDeviceContacts { progress ->
+                _contactSyncProgress.value = progress
+            }
+            _isContactSyncing.value = false
+            res.fold(
+                onSuccess = { summary ->
+                    _contactSyncResult.value = UiLoadState.Success(summary)
+                    _accountActionMessage.value = "${summary.totalContributed} tag kontak berhasil disinkronkan."
+                },
+                onFailure = { err ->
+                    val msg = err.message ?: "Sinkronisasi kontak gagal."
+                    _contactSyncResult.value = UiLoadState.Error(msg)
+                    _accountActionMessage.value = msg
+                }
+            )
+        }
+    }
+
+    fun setContactSyncAutoEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setContactSyncAutoEnabled(enabled)
+            if (enabled) syncDeviceContacts()
+        }
+    }
+
+    fun revokeAndDeleteSyncedContacts() {
+        val mgr = contactSyncManager ?: return
+        viewModelScope.launch {
+            mgr.revokeAndDeleteSyncedContacts().fold(
+                onSuccess = { deleted ->
+                    _contactSyncResult.value = UiLoadState.Idle
+                    _accountActionMessage.value = "Sinkronisasi dimatikan dan $deleted tag kontribusi Anda telah dihapus."
+                },
+                onFailure = { err ->
+                    _accountActionMessage.value = err.message ?: "Gagal menghapus kontribusi tag kontak."
+                }
+            )
+        }
+    }
+
+    fun setUnknownCallMode(mode: String) {
+        viewModelScope.launch { preferences.setUnknownCallMode(mode) }
+    }
+
+    fun setRepeatCallerBypass(enabled: Boolean) {
+        viewModelScope.launch { preferences.setRepeatCallerBypass(enabled) }
+    }
+
+    fun setCourierTagBypass(enabled: Boolean) {
+        viewModelScope.launch { preferences.setCourierTagBypass(enabled) }
+    }
+
+    fun setFocusModeDurationMinutes(minutes: Int?) {
+        viewModelScope.launch {
+            val until = when {
+                minutes == null -> 0L
+                minutes < 0 -> Long.MAX_VALUE
+                else -> System.currentTimeMillis() + minutes * 60_000L
+            }
+            preferences.setFocusModeUntilEpochMs(until)
+        }
     }
 
     private fun loadOfficialChannels() {
         viewModelScope.launch {
             _officialChannels.value = repository.getOfficialChannels()
+            repository.refreshVerifiedNumbersCache()
         }
     }
 
     companion object {
         fun provideFactory(
             repository: CallTagRepository,
-            preferences: CallTagPreferences
+            preferences: CallTagPreferences,
+            contactSyncManager: ContactSyncManager? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return CallTagMainViewModel(repository, preferences) as T
+                return CallTagMainViewModel(repository, preferences, contactSyncManager) as T
             }
         }
     }

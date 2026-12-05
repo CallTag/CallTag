@@ -75,5 +75,8 @@ data class CachedPhoneTag(
     val moderatorConfirmedDanger: Boolean = false,
 
     @ColumnInfo(name = "moderator_confirmed_at")
-    val moderatorConfirmedAt: String? = null
+    val moderatorConfirmedAt: String? = null,
+
+    @ColumnInfo(name = "contact_tag_count", defaultValue = "0")
+    val contactTagCount: Int = 0
 )

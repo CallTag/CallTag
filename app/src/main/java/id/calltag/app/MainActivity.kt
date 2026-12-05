@@ -4,6 +4,8 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -14,6 +16,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.calltag.app.ui.MainScaffold
+import id.calltag.app.ui.screens.OnboardingScreen
 import id.calltag.app.ui.theme.CallTagDesign
 import id.calltag.app.ui.theme.CallTagTheme
 import id.calltag.app.ui.viewmodel.CallTagMainViewModel
@@ -41,9 +44,11 @@ class MainActivity : ComponentActivity() {
             val mainViewModel: CallTagMainViewModel = viewModel(
                 factory = CallTagMainViewModel.provideFactory(
                     repository = app.repository,
-                    preferences = app.preferences
+                    preferences = app.preferences,
+                    contactSyncManager = app.contactSyncManager
                 )
             )
+            val onboardingVersion by mainViewModel.onboardingCompletedVersion.collectAsState()
             val screenedRequest = pendingScreenedPhone.value
             LaunchedEffect(screenedRequest) {
                 screenedRequest?.let { (_, phone) ->
@@ -64,10 +69,18 @@ class MainActivity : ComponentActivity() {
                         isAppearanceLightNavigationBars = !isDarkMode
                     }
                 }
-                MainScaffold(
-                    viewModel = mainViewModel,
-                    focusSearchToken = focusSearchToken.intValue
-                )
+                when {
+                    onboardingVersion < 0 -> androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier
+                            .fillMaxSize()
+                            .background(colors.backgroundPrimary)
+                    )
+                    onboardingVersion < 1 -> OnboardingScreen(viewModel = mainViewModel)
+                    else -> MainScaffold(
+                        viewModel = mainViewModel,
+                        focusSearchToken = focusSearchToken.intValue
+                    )
+                }
             }
         }
     }

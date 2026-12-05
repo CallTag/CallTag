@@ -24,4 +24,7 @@ interface CallScreeningLogDao {
 
     @Query("DELETE FROM call_screening_logs WHERE owner_scope = :ownerScope")
     suspend fun deleteByOwner(ownerScope: String)
+
+    @Query("SELECT COUNT(*) FROM call_screening_logs WHERE phone_e164 = :phoneE164 AND screened_at_epoch_ms >= :sinceEpochMs")
+    suspend fun countRecentForPhone(phoneE164: String, sinceEpochMs: Long): Int
 }

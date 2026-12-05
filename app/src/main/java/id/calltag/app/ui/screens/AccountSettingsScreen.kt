@@ -1,5 +1,6 @@
 package id.calltag.app.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,6 +10,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import id.calltag.app.util.LocalContactChecker
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -51,6 +56,7 @@ import id.calltag.app.util.RolePermissionManager
 private enum class AccountPage(val title: String) {
     Overview("Akun"),
     Profile("Profil"),
+    ContactSync("Sinkronisasi Kontak"),
     Permissions("Izin perlindungan"),
     Exceptions("Daftar pengecualian"),
     Appearance("Tampilan & penyimpanan"),
@@ -81,7 +87,13 @@ fun AccountSettingsScreen(
     val message by viewModel.accountActionMessage.collectAsState()
     val health by viewModel.backendHealthState.collectAsState()
     val whitelist by viewModel.personalWhitelist.collectAsState(initial = emptySet())
+    val contactSyncAuto by viewModel.contactSyncAutoEnabled.collectAsState()
+    val lastSyncAt by viewModel.lastContactSyncAt.collectAsState()
+    val lastSyncCount by viewModel.lastContactSyncCount.collectAsState()
+    val isContactSyncing by viewModel.isContactSyncing.collectAsState()
     var page by rememberSaveable { mutableStateOf(AccountPage.Overview) }
+    var showTutorialDialog by remember { mutableStateOf(false) }
+    var confirmRevokeSync by remember { mutableStateOf(false) }
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val coroutineScope = rememberCoroutineScope()
     var choosingGoogleAccount by remember { mutableStateOf(false) }
@@ -122,6 +134,14 @@ fun AccountSettingsScreen(
     var role by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(false) }
+    var contactsPerm by remember { mutableStateOf(false) }
+    val contactsSyncPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        contactsPerm = granted
+        if (granted) viewModel.syncDeviceContacts()
+        else Toast.makeText(context, "Izin kontak dibutuhkan untuk menyinkronkan buku kontak.", Toast.LENGTH_SHORT).show()
+    }
     BackHandler(enabled = page != AccountPage.Overview) { page = page.parent }
     LaunchedEffect(loggedIn, page) {
         if (page == AccountPage.Profile) {
@@ -141,6 +161,7 @@ fun AccountSettingsScreen(
         role = RolePermissionManager.isCallScreeningRoleHeld(context)
         overlay = RolePermissionManager.canDrawOverlays(context)
         notifications = RolePermissionManager.areNotificationsEnabled(context)
+        contactsPerm = LocalContactChecker.hasContactsPermission(context)
     }
     val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshPermissions()
@@ -193,6 +214,11 @@ fun AccountSettingsScreen(
                     }
                     item {
                         SettingsMenu {
+                            SettingsMenuRow(
+                                AccountPage.ContactSync.title,
+                                if (contactSyncAuto) "$lastSyncCount tag aktif · Sinkron otomatis harian" else "Nonaktif"
+                            ) { page = AccountPage.ContactSync }
+                            HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow(AccountPage.Permissions.title, if (role) "Caller ID aktif" else "Caller ID belum aktif") {
                                 page = AccountPage.Permissions
                             }
@@ -201,8 +227,55 @@ fun AccountSettingsScreen(
                             HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow(AccountPage.Appearance.title) { page = AccountPage.Appearance }
                             HorizontalDivider(color = colors.borderSubtle)
+                            SettingsMenuRow("Panduan Penggunaan (Tutorial Singkat)") { showTutorialDialog = true }
+                            HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow(AccountPage.Help.title) { page = AccountPage.Help }
                         }
+                    }
+                }
+                AccountPage.ContactSync -> item {
+                    AccountSection("Sinkronisasi Buku Kontak Komunitas") {
+                        AccountBody("CallTag hanya membaca nomor telepon dan nama tampilan kontak atas persetujuan Anda untuk membantu komunitas mengenali penelepon asing. Foto, email, catatan, dan SMS tidak pernah dibaca.")
+                        val lastLabel = if (lastSyncAt > 0L) {
+                            SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID")).format(Date(lastSyncAt))
+                        } else {
+                            "Belum pernah disinkronkan"
+                        }
+                        AccountBody("Status terakhir: $lastSyncCount tag tersimpan · $lastLabel")
+                        if (!loggedIn) {
+                            AccountBody("Masuk akun Google terlebih dahulu untuk menyinkronkan atau mencabut tag kontak.")
+                            AccountButton("Masuk dengan Google", enabled = !choosingGoogleAccount && profile !is UiLoadState.Loading, onClick = ::signInWithGoogle)
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action)
+                            ) {
+                                Text("Sinkronisasi otomatis harian", color = colors.textPrimary, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = contactSyncAuto,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled && !contactsPerm) {
+                                            contactsSyncPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                        }
+                                        viewModel.setContactSyncAutoEnabled(enabled)
+                                    }
+                                )
+                            }
+                            AccountButton(
+                                text = if (isContactSyncing) "Menyinkronkan…" else "Sinkronkan Sekarang",
+                                enabled = !isContactSyncing
+                            ) {
+                                if (contactsPerm) viewModel.syncDeviceContacts()
+                                else contactsSyncPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                            TextButton(
+                                onClick = { confirmRevokeSync = true },
+                                modifier = Modifier.heightIn(min = CallTagTouch.action)
+                            ) {
+                                Text("Matikan & Hapus Tag Kontak Saya", color = colors.dangerScam)
+                            }
+                        }
+                        message?.let { AccountBody(it) }
                     }
                 }
                 AccountPage.Profile -> if (loggedIn) item {
@@ -294,6 +367,9 @@ fun AccountSettingsScreen(
                         }
                         PermissionSetting("Popup di atas aplikasi lain", overlay) { openSettings(RolePermissionManager.createOverlayPermissionIntent(context)) }
                         PermissionSetting("Notifikasi", notifications) { openSettings(RolePermissionManager.createNotificationSettingsIntent(context)) }
+                        PermissionSetting("Akses buku kontak", contactsPerm) {
+                            contactsSyncPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                        }
                         AccountBody(when (val state = health) {
                             is UiLoadState.Success -> state.data
                             is UiLoadState.Error -> "Backend tidak terhubung: ${state.message}. Data offline tetap tersedia."
@@ -309,23 +385,17 @@ fun AccountSettingsScreen(
                 }
                 AccountPage.Exceptions -> item {
                     AccountSection("Nomor yang dikecualikan") {
-                        AccountBody("Nomor dalam daftar ini melewati blokir otomatis. Tersimpan lokal di perangkat, bukan tanda terverifikasi resmi.")
-                        if (!loggedIn) {
-                            AccountBody("Masuk untuk menambahkan nomor ke daftar pengecualian.")
-                            AccountButton("Masuk dengan Google", enabled = !choosingGoogleAccount && profile !is UiLoadState.Loading, onClick = ::signInWithGoogle)
-                        (googleError ?: (profile as? UiLoadState.Error)?.message)?.let { AccountBody(it) }
-                        } else {
-                            OutlinedTextField(value = whitelistPhone, onValueChange = { whitelistPhone = it }, label = { Text("Nomor kenalan, kurir, atau kantor") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, shape = RoundedCornerShape(CallTagRadius.md), modifier = Modifier.fillMaxWidth())
-                            AccountButton("Tambah pengecualian", enabled = whitelistPhone.isNotBlank()) {
-                                viewModel.addToWhitelist(whitelistPhone) { whitelistPhone = "" }
-                            }
-                            if (whitelist.isEmpty()) AccountBody("Belum ada nomor dalam daftar pengecualian.")
-                            message?.let { AccountBody(it) }
-                            whitelist.sorted().forEach { number ->
-                                Column {
-                                    Text(number, style = CallTagDesign.monoStyle(CallTagType.body), color = colors.textPrimary)
-                                    AccountButton("Hapus dari whitelist", outlined = true) { viewModel.removeFromWhitelist(number) }
-                                }
+                        AccountBody("Nomor dalam daftar ini melewati blokir otomatis dan Anti Asal Nelpon. Tersimpan lokal di perangkat, bukan tanda terverifikasi resmi.")
+                        OutlinedTextField(value = whitelistPhone, onValueChange = { whitelistPhone = it }, label = { Text("Nomor kenalan, kurir, atau kantor") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, shape = RoundedCornerShape(CallTagRadius.md), modifier = Modifier.fillMaxWidth())
+                        AccountButton("Tambah pengecualian", enabled = whitelistPhone.isNotBlank()) {
+                            viewModel.addToWhitelist(whitelistPhone) { whitelistPhone = "" }
+                        }
+                        if (whitelist.isEmpty()) AccountBody("Belum ada nomor dalam daftar pengecualian.")
+                        message?.let { AccountBody(it) }
+                        whitelist.sorted().forEach { number ->
+                            Column {
+                                Text(number, style = CallTagDesign.monoStyle(CallTagType.body), color = colors.textPrimary)
+                                AccountButton("Hapus dari whitelist", outlined = true) { viewModel.removeFromWhitelist(number) }
                             }
                         }
                     }
@@ -386,6 +456,21 @@ fun AccountSettingsScreen(
             }
         }
     }
+    if (confirmRevokeSync) AlertDialog(
+        onDismissRequest = { confirmRevokeSync = false },
+        title = { Text("Matikan & hapus tag kontak?") },
+        text = { Text("Seluruh tag kontak yang pernah Anda kontribusikan akan dihapus dari server dan sinkronisasi otomatis dimatikan.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmRevokeSync = false
+                viewModel.revokeAndDeleteSyncedContacts()
+            }) { Text("Hapus Kontribusi", color = colors.dangerScam) }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmRevokeSync = false }) { Text("Batal") }
+        }
+    )
+    if (showTutorialDialog) QuickTutorialDialog(onDismiss = { showTutorialDialog = false })
     if (deleteConfirmation && loggedIn && page == AccountPage.Profile) AlertDialog(
         onDismissRequest = { deleteConfirmation = false },
         title = { Text("Hapus data akun?") },

@@ -6,7 +6,9 @@ import id.calltag.app.data.local.ReportEvidenceStore
 import id.calltag.app.data.preferences.CallTagPreferences
 import id.calltag.app.data.remote.NetworkModule
 import id.calltag.app.data.repository.CallTagRepository
+import id.calltag.app.data.repository.ContactSyncManager
 import id.calltag.app.service.CallerIdNotifier
+import id.calltag.app.work.ContactSyncWorker
 import id.calltag.app.work.PendingReportWorker
 import id.calltag.app.work.SyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +40,19 @@ class CallTagApplication : Application() {
             pendingDisputeDao = database.pendingDisputeDao(),
             syncStateDao = database.syncStateDao(),
             reportEvidenceStore = ReportEvidenceStore(this),
-            schedulePendingReports = { PendingReportWorker.enqueue(this) }
+            schedulePendingReports = { PendingReportWorker.enqueue(this) },
+            verifiedNumberDao = database.verifiedNumberDao(),
+            cancelContactSync = { ContactSyncWorker.cancel(this) }
+        )
+    }
+
+    val contactSyncManager: ContactSyncManager by lazy {
+        ContactSyncManager(
+            context = this,
+            repository = repository,
+            preferences = preferences,
+            schedulePeriodicSync = { ContactSyncWorker.schedulePeriodic(this) },
+            cancelPeriodicSync = { ContactSyncWorker.cancel(this) }
         )
     }
 
@@ -47,9 +61,15 @@ class CallTagApplication : Application() {
         NetworkModule.init(preferences)
         // Inisialisasi database (memicu offline seed awal) & notification channel
         database
-        applicationScope.launch { runCatching { repository.cleanUpReportEvidence() } }
+        applicationScope.launch {
+            runCatching { repository.cleanUpReportEvidence() }
+            runCatching { repository.refreshVerifiedNumbersCache() }
+        }
         CallerIdNotifier.ensureNotificationChannel(this)
         SyncWorker.schedulePeriodic(this)
         PendingReportWorker.enqueue(this)
+        if (preferences.isLoggedInSync() && preferences.contactSyncAutoEnabledSync()) {
+            ContactSyncWorker.schedulePeriodic(this)
+        }
     }
 }

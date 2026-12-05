@@ -55,7 +55,13 @@ fun CallerIdOverlayCard(
     verifiedSourceUrl: String? = null,
     verifiedAt: String? = null
 ) {
-    val level = if (displayStatus == LookupDisplayStatus.VERIFIED) "VERIFIED" else phoneTag.reputationLevel.uppercase()
+    val level = when {
+        displayStatus == LookupDisplayStatus.VERIFIED -> "VERIFIED"
+        displayStatus == LookupDisplayStatus.COMMUNITY_TAGGED ||
+            (phoneTag.reputationLevel.equals("CLEAN", true) &&
+                (phoneTag.contactTagCount > 0 || phoneTag.topCommunityLabel.isNotBlank())) -> "COMMUNITY"
+        else -> phoneTag.reputationLevel.uppercase()
+    }
 
     val headerBg: Color
     val cardBg: Color
@@ -66,6 +72,11 @@ fun CallerIdOverlayCard(
             headerBg = Color(0xFF115E59)
             cardBg = Color(0xFF0F766E)
             badgeText = "TERVERIFIKASI RESMI"
+        }
+        "COMMUNITY" -> {
+            headerBg = Color(0xFF115E59)
+            cardBg = Color(0xFF0F766E)
+            badgeText = "IDENTITAS KOMUNITAS"
         }
         "DANGER_SCAM" -> {
             headerBg = Color(0xFF7F1D16)
@@ -255,8 +266,10 @@ fun CallerIdOverlayCard(
                 ) {
                     if (onRejectSimulatedCall != null &&
                         displayStatus != LookupDisplayStatus.VERIFIED &&
+                        displayStatus != LookupDisplayStatus.COMMUNITY_TAGGED &&
                         displayStatus != LookupDisplayStatus.UNKNOWN &&
-                        level != "CLEAN"
+                        level != "CLEAN" &&
+                        level != "COMMUNITY"
                     ) {
                         Button(
                             onClick = onRejectSimulatedCall,

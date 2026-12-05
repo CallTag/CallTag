@@ -11,7 +11,9 @@ import id.calltag.app.data.local.dao.PendingDisputeDao
 import id.calltag.app.data.local.dao.PendingReportDao
 import id.calltag.app.data.local.dao.PhoneTagDao
 import id.calltag.app.data.local.dao.SyncStateDao
+import id.calltag.app.data.local.dao.VerifiedNumberDao
 import id.calltag.app.data.local.entity.CachedPhoneTag
+import id.calltag.app.data.local.entity.CachedVerifiedNumber
 import id.calltag.app.data.local.entity.CallScreeningLog
 import id.calltag.app.data.local.entity.EmergencyContact
 import id.calltag.app.data.local.entity.PendingDisputeEntity
@@ -21,6 +23,10 @@ import id.calltag.app.data.preferences.CallTagPreferences
 import id.calltag.app.data.preferences.SessionAccessPolicy
 import id.calltag.app.data.remote.ApiService
 import id.calltag.app.data.remote.extractServerErrorMessage
+import id.calltag.app.data.remote.dto.ContactSyncDeleteDto
+import id.calltag.app.data.remote.dto.ContactSyncRequestDto
+import id.calltag.app.data.remote.dto.ContactSyncResponseDto
+import id.calltag.app.data.remote.dto.ContactSyncStatusDto
 import id.calltag.app.data.remote.dto.GoogleLoginRequestDto
 import id.calltag.app.data.remote.dto.DisputeRequestDto
 import id.calltag.app.data.remote.dto.DisputeResponseDto
@@ -34,6 +40,7 @@ import id.calltag.app.data.remote.dto.ReportResponseDto
 import id.calltag.app.data.remote.dto.ReputationLevels
 import id.calltag.app.data.remote.dto.ScamCategories
 import id.calltag.app.data.remote.dto.SpamReportItemDto
+import id.calltag.app.data.remote.dto.VerifiedNumberDto
 import id.calltag.app.util.PhoneNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -49,6 +56,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.UUID
 import kotlin.system.measureNanoTime
 
@@ -63,6 +71,7 @@ enum class LookupDisplayStatus {
     SPAM,
     SUSPICIOUS,
     VERIFIED,
+    COMMUNITY_TAGGED,
     CLEAN_OBSERVED,
     UNKNOWN,
     OFFLINE
@@ -125,7 +134,9 @@ class CallTagRepository(
     private val pendingDisputeDao: PendingDisputeDao? = null,
     private val syncStateDao: SyncStateDao? = null,
     private val reportEvidenceStore: ReportEvidenceStore? = null,
-    private val schedulePendingReports: () -> Unit = {}
+    private val schedulePendingReports: () -> Unit = {},
+    private val verifiedNumberDao: VerifiedNumberDao? = null,
+    private val cancelContactSync: () -> Unit = {}
 ) {
 
     private val sessionOperations = Mutex()
@@ -141,6 +152,8 @@ class CallTagRepository(
         pendingReportDao?.observeAll()?.first()?.filter {
             SessionAccessPolicy.canAccessOwnedReport(owner, preferences.reportOwnerSync(it.localId)) && it.status in setOf("PENDING", "SENDING")
         }?.forEach { pendingReportDao?.update(it.copy(status = "PAUSED", lastError = "Sesi berakhir; laporan tidak dikirim.")) }
+        cancelContactSync()
+        preferences.clearContactSyncMetadata()
         preferences.clearSession()
     }
 
@@ -177,7 +190,11 @@ class CallTagRepository(
         }
         val localMs = (elapsedNanos / 1_000_000.0)
         val localHit = cached?.takeUnless { it.source.equals("FIXTURE", ignoreCase = true) }
-        if (localHit != null) {
+        val cacheFreshEnough = localHit != null && (
+            localHit.reputationLevel.equals(ReputationLevels.DANGER_SCAM, ignoreCase = true) ||
+                (now - localHit.fetchedAtEpochMs) <= 5L * 60L * 1000L
+            )
+        if (cacheFreshEnough && localHit != null) {
             val resolved = resolveLookupResult(e164, LookupAvailability.AVAILABLE, localHit.copy(verifiedLabel = null), now)
             return ScreeningLookupResult(
                 phoneTag = localHit,
@@ -194,13 +211,39 @@ class CallTagRepository(
             runCatching {
                 fastScreeningApiService.getPhoneDetails(e164).data
             }.getOrNull()
-        } ?: return null
+        }
 
-        if (!remoteDto.found) return null
+        if (remoteDto == null) {
+            if (localHit != null) {
+                val resolved = resolveLookupResult(e164, LookupAvailability.AVAILABLE, localHit.copy(verifiedLabel = null), now)
+                return ScreeningLookupResult(
+                    phoneTag = localHit,
+                    source = localHit.source,
+                    lookupLatencyMs = localMs,
+                    availability = resolved.availability,
+                    displayStatus = resolved.displayStatus,
+                    isStale = resolved.isStale
+                )
+            }
+            return null
+        }
+
+        if (!remoteDto.found) {
+            if (localHit != null) {
+                phoneTagDao.deleteByPhone(e164)
+            }
+            return null
+        }
 
         val entity = mapLookupDtoToEntity(e164, remoteDto, now)
         phoneTagDao.upsert(entity)
-        val resolved = resolveLookupResult(e164, LookupAvailability.AVAILABLE, entity, now)
+        val resolved = resolveLookupResult(
+            e164 = e164,
+            availability = LookupAvailability.AVAILABLE,
+            entity = entity,
+            nowEpochMs = now,
+            hasPositiveCommunityTags = remoteDto.tags.any { it.count > 0 }
+        )
         return ScreeningLookupResult(
             phoneTag = entity,
             source = "SERVER",
@@ -265,7 +308,8 @@ class CallTagRepository(
                 nowEpochMs = now,
                 categoryBreakdown = remoteDetails.categoryBreakdown,
                 recentReports = reportsList,
-                lookupLatencyMs = localLatencyMs
+                lookupLatencyMs = localLatencyMs,
+                hasPositiveCommunityTags = remoteDetails.tags.any { it.count > 0 }
             ).copy(
                 verifiedSourceUrl = remoteDetails.verifiedSourceUrl,
                 verifiedAt = remoteDetails.verifiedAt,
@@ -920,6 +964,26 @@ class CallTagRepository(
             generation = data.generation
 
             for (item in data.items) {
+                if (item.kind.equals("VERIFIED_NUMBER", ignoreCase = true)) {
+                    if (item.op.equals("DELETE", ignoreCase = true)) {
+                        verifiedNumberDao?.deleteByPhone(item.key)
+                        continue
+                    }
+                    val payload = item.payload ?: continue
+                    val vPhone = (payload["phone_e164"] as? String)?.ifBlank { item.key } ?: item.key
+                    if (vPhone.isBlank()) continue
+                    val vEntity = CachedVerifiedNumber(
+                        phoneE164 = vPhone,
+                        kind = (payload["kind"] as? String).orEmpty().ifBlank { "OFFICIAL" },
+                        displayLabel = (payload["display_label"] as? String).orEmpty().ifBlank { "Nomor Terverifikasi" },
+                        sourceUrl = (payload["source_url"] as? String).orEmpty(),
+                        verifiedAtEpochMs = parseIsoMillis(payload["verified_at"] as? String, now),
+                        expiresAtEpochMs = parseIsoMillis(payload["expires_at"] as? String, now + 30L * 24 * 60 * 60 * 1000L),
+                        status = (payload["status"] as? String).orEmpty().ifBlank { "ACTIVE" }
+                    )
+                    verifiedNumberDao?.upsertAll(listOf(vEntity))
+                    continue
+                }
                 if (!item.kind.equals("PHONE_TAG", ignoreCase = true)) continue
                 if (item.op.equals("DELETE", ignoreCase = true)) {
                     phoneTagDao.deleteByPhone(item.key)
@@ -987,11 +1051,12 @@ class CallTagRepository(
             if (!data.hasMore || data.nextCursor.isBlank()) break
         }
 
-        // Segarkan kontak darurat nasional secara best-effort
+        // Segarkan kontak darurat nasional & daftar nomor terverifikasi resmi secara best-effort
         val natContacts = runCatching { apiService.getNationalEmergencyDirectory().data?.nationalNumbers }.getOrNull()
         if (!natContacts.isNullOrEmpty()) {
             emergencyContactDao.upsertAll(natContacts.map { mapEmergencyDtoToEntity(it) })
         }
+        runCatching { refreshVerifiedNumbersCache() }
 
         getLocalCacheStats()
     }
@@ -1081,6 +1146,51 @@ class CallTagRepository(
         resp.data ?: error("Data profil akun kosong")
     }
 
+    suspend fun refreshVerifiedNumbersCache(): Result<Int> = runCatching {
+        val resp = withTimeoutOrNull(3500L) {
+            apiService.getVerifiedNumbers().data
+        } ?: error("Daftar nomor terverifikasi tidak tersedia")
+        val now = System.currentTimeMillis()
+        val entities = resp.items.mapNotNull { dto ->
+            if (dto.phoneE164.isBlank()) return@mapNotNull null
+            CachedVerifiedNumber(
+                phoneE164 = dto.phoneE164,
+                kind = dto.kind.ifBlank { "OFFICIAL" },
+                displayLabel = dto.displayLabel,
+                sourceUrl = dto.sourceUrl,
+                verifiedAtEpochMs = parseIsoMillis(dto.verifiedAt, now),
+                expiresAtEpochMs = parseIsoMillis(dto.expiresAt, now + 180L * 24 * 60 * 60 * 1000L),
+                status = dto.status.ifBlank { "ACTIVE" }
+            )
+        }
+        if (entities.isNotEmpty()) {
+            verifiedNumberDao?.upsertAll(entities)
+        }
+        entities.size
+    }
+
+    fun observeActiveVerifiedNumbers(nowEpochMs: Long = System.currentTimeMillis()): Flow<List<CachedVerifiedNumber>> =
+        verifiedNumberDao?.observeActive(nowEpochMs) ?: flowOf(emptyList())
+
+    suspend fun syncContactsBatch(request: ContactSyncRequestDto): ContactSyncResponseDto {
+        ensureDeviceAuthenticated().getOrThrow()
+        val resp = apiService.syncContacts(request)
+        return resp.data ?: error("Respons sinkronisasi kontak kosong")
+    }
+
+    suspend fun getContactSyncStatus(): Result<ContactSyncStatusDto> = runCatching {
+        ensureDeviceAuthenticated().getOrThrow()
+        apiService.getContactSyncStatus().data ?: ContactSyncStatusDto()
+    }
+
+    suspend fun deleteSyncedContacts(): Result<ContactSyncDeleteDto> = runCatching {
+        ensureDeviceAuthenticated().getOrThrow()
+        val res = apiService.deleteSyncedContacts().data ?: ContactSyncDeleteDto()
+        cancelContactSync()
+        preferences.clearContactSyncMetadata()
+        res
+    }
+
     /**
      * Mengajukan penghapusan data akun (UU PDP) melalui `DELETE /api/v1/me` (T-307).
      * Laporan teragregasi tetap dianonimkan di server sementara sesi perangkat dihapus.
@@ -1098,6 +1208,7 @@ class CallTagRepository(
         }
         withContext(kotlinx.coroutines.NonCancellable) {
             sessionOperations.withLock {
+                cancelContactSync()
                 val ownedReports = pendingReportDao?.observeAll()?.first().orEmpty().filter {
                     SessionAccessPolicy.canAccessOwnedReport(owner, preferences.reportOwnerSync(it.localId))
                 }
@@ -1111,6 +1222,7 @@ class CallTagRepository(
                     pendingDisputeDao?.deleteByOwner(owner)
                     callScreeningLogDao.deleteByOwner(owner)
                 }
+                callScreeningLogDao.deleteByOwner("local_device")
                 preferences.purgeAccountPreferences(owner, ownedReports.map { it.localId })
                 preferences.clearSession()
             }
@@ -1134,15 +1246,14 @@ class CallTagRepository(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeRecentScreeningLogs(): Flow<List<CallScreeningLog>> =
         preferences.sessionRevision.flatMapLatest {
-            val owner = preferences.sessionIdSync()
-            if (owner.isBlank()) flowOf(emptyList())
-            else callScreeningLogDao.observeRecentLogs(owner)
+            val owner = preferences.sessionIdSync().ifBlank { "local_device" }
+            callScreeningLogDao.observeRecentLogs(owner)
         }
 
     suspend fun recordScreeningLog(log: CallScreeningLog, owner: String) {
-        if (owner.isBlank()) return
-        val masked = if (log.phoneE164.contains('*')) log.phoneE164 else PhoneNormalizer.maskPhone(log.phoneE164)
-        callScreeningLogDao.insert(log.copy(phoneE164 = masked, ownerScope = owner))
+        val scope = owner.ifBlank { "local_device" }
+        val normalizedPhone = PhoneNormalizer.normalizeToE164(log.phoneE164).ifBlank { log.phoneE164 }
+        callScreeningLogDao.insert(log.copy(phoneE164 = normalizedPhone, ownerScope = scope))
     }
 
     private fun mapLookupDtoToEntity(
@@ -1176,8 +1287,14 @@ class CallTagRepository(
             verifiedLabel = dto.verifiedLabel?.takeIf { dto.isWhitelistedVerified && it.isNotBlank() },
             pendingDangerReview = dto.pendingDangerReview && !dto.isWhitelistedVerified,
             moderatorConfirmedDanger = dto.moderatorConfirmedDanger && !dto.isWhitelistedVerified,
-            moderatorConfirmedAt = dto.moderatorConfirmedAt
+            moderatorConfirmedAt = dto.moderatorConfirmedAt,
+            contactTagCount = dto.contactTagCount
         )
+    }
+
+    private fun parseIsoMillis(iso: String?, fallback: Long): Long {
+        if (iso.isNullOrBlank()) return fallback
+        return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(fallback)
     }
 
     private fun mapEmergencyDtoToEntity(dto: EmergencyDirectoryDto): EmergencyContact {
@@ -1222,7 +1339,8 @@ class CallTagRepository(
             nowEpochMs: Long = System.currentTimeMillis(),
             categoryBreakdown: Map<String, Int> = emptyMap(),
             recentReports: List<SpamReportItemDto> = emptyList(),
-            lookupLatencyMs: Double = 0.0
+            lookupLatencyMs: Double = 0.0,
+            hasPositiveCommunityTags: Boolean = false
         ): FullPhoneLookupResult {
             if (availability == LookupAvailability.NOT_FOUND || (availability == LookupAvailability.AVAILABLE && entity == null)) {
                 val unknownEntity = CachedPhoneTag(
@@ -1312,12 +1430,14 @@ class CallTagRepository(
                 else -> ConfidenceTier.NONE
             }
 
+            val hasCommunityTags = entity.contactTagCount > 0 || hasPositiveCommunityTags
             val displayStatus = when {
                 hasCurrentVerification -> LookupDisplayStatus.VERIFIED
                 entity.reputationLevel.equals(ReputationLevels.DANGER_SCAM, ignoreCase = true) -> LookupDisplayStatus.DANGER_SCAM
                 entity.reputationLevel.equals(ReputationLevels.SPAM, ignoreCase = true) -> LookupDisplayStatus.SPAM
                 entity.reputationLevel.equals(ReputationLevels.SUSPICIOUS, ignoreCase = true) -> LookupDisplayStatus.SUSPICIOUS
                 entity.reputationLevel.equals(ReputationLevels.CLEAN, ignoreCase = true) && entity.uniqueReporters > 0 -> LookupDisplayStatus.CLEAN_OBSERVED
+                entity.reputationLevel.equals(ReputationLevels.CLEAN, ignoreCase = true) && hasCommunityTags -> LookupDisplayStatus.COMMUNITY_TAGGED
                 else -> LookupDisplayStatus.UNKNOWN
             }
 
@@ -1334,6 +1454,7 @@ class CallTagRepository(
                     "Dilaporkan Sebagai Spam (${entity.uniqueReporters} pelapor)"
                 }
                 LookupDisplayStatus.SUSPICIOUS -> "Perlu Waspada (${entity.uniqueReporters} pelapor)"
+                LookupDisplayStatus.COMMUNITY_TAGGED -> entity.topCommunityLabel.ifBlank { "Identitas Komunitas" }
                 LookupDisplayStatus.CLEAN_OBSERVED -> "Pernah Dicek (Laporan Historis Rendah)"
                 LookupDisplayStatus.UNKNOWN -> "Belum ada data tentang nomor ini"
                 LookupDisplayStatus.OFFLINE -> "Tidak dapat mengecek nomor saat ini (offline)"
@@ -1364,6 +1485,11 @@ class CallTagRepository(
                     "Skor risiko ${entity.spamScore.toInt()}/100. Panggilan promosi/spam berulang dilaporkan komunitas."
                 }
                 LookupDisplayStatus.SUSPICIOUS -> "Ada indikasi mencurigakan dari komunitas.${lowConfidenceNote}"
+                LookupDisplayStatus.COMMUNITY_TAGGED -> if (entity.contactTagCount > 0) {
+                    "Tersimpan di buku kontak ${entity.contactTagCount} anggota komunitas. Belum ada laporan pelanggaran."
+                } else {
+                    "Diberi label komunitas tanpa laporan pelanggaran."
+                }
                 LookupDisplayStatus.CLEAN_OBSERVED -> "Skor saat ini ${entity.spamScore.toInt()}/100 dari ${entity.uniqueReporters} pelapor historis.${lowConfidenceNote}"
                 LookupDisplayStatus.UNKNOWN -> "Belum ada laporan komunitas. Ketidakadaan laporan bukan jaminan aman."
                 LookupDisplayStatus.OFFLINE -> "Perangkat sedang offline."

@@ -38,5 +38,8 @@ data class CallScreeningLog(
     val detectionSource: String, // LOCAL_CACHE atau LIVE_API
 
     @ColumnInfo(name = "screened_at_epoch_ms")
-    val screenedAtEpochMs: Long = System.currentTimeMillis()
+    val screenedAtEpochMs: Long = System.currentTimeMillis(),
+
+    @ColumnInfo(name = "action_taken", defaultValue = "'ALLOWED'")
+    val actionTaken: String = "ALLOWED"
 )

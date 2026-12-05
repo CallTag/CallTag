@@ -1,7 +1,10 @@
 package id.calltag.app.ui.screens
 
+import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import id.calltag.app.ui.components.CallerIdOverlayCard
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import id.calltag.app.data.preferences.CallTagPreferences
 import id.calltag.app.ui.components.AccountAccessGate
 import id.calltag.app.ui.theme.CallTagDesign
 import id.calltag.app.ui.theme.CallTagRadius
@@ -63,6 +67,7 @@ import id.calltag.app.ui.theme.CallTagSpacing
 import id.calltag.app.ui.theme.CallTagTouch
 import id.calltag.app.ui.theme.CallTagType
 import id.calltag.app.ui.viewmodel.CallTagMainViewModel
+import id.calltag.app.util.LocalContactChecker
 import id.calltag.app.util.RolePermissionManager
 
 private enum class ProtectionPage(val title: String) {
@@ -82,6 +87,10 @@ fun SpamGuardScreen(
 
     val autoBlockEnabled by viewModel.autoBlockScammer.collectAsState()
     val showHeadsUpEnabled by viewModel.showHeadsUpAlert.collectAsState()
+    val unknownCallMode by viewModel.unknownCallMode.collectAsState()
+    val repeatCallerBypass by viewModel.repeatCallerBypass.collectAsState()
+    val courierTagBypass by viewModel.courierTagBypass.collectAsState()
+    val focusUntilMs by viewModel.focusModeUntilEpochMs.collectAsState()
     val cacheStats by viewModel.cacheStats.collectAsState()
     val syncStatusMessage by viewModel.syncStatusMessage.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
@@ -95,11 +104,22 @@ fun SpamGuardScreen(
     val personalWhitelist by viewModel.personalWhitelist.collectAsState(initial = emptySet())
     var page by rememberSaveable { mutableStateOf(ProtectionPage.Overview) }
     var callerIdActive by remember { mutableStateOf(RolePermissionManager.isCallScreeningRoleHeld(context)) }
+    var contactsPermGranted by remember { mutableStateOf(LocalContactChecker.hasContactsPermission(context)) }
+
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        contactsPermGranted = granted
+        if (!granted) {
+            Toast.makeText(context, "Izin kontak dibutuhkan agar nomor kenalan tidak ikut tersaring.", Toast.LENGTH_LONG).show()
+        }
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 callerIdActive = RolePermissionManager.isCallScreeningRoleHeld(context)
+                contactsPermGranted = LocalContactChecker.hasContactsPermission(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -158,6 +178,114 @@ fun SpamGuardScreen(
                                 checked = showHeadsUpEnabled,
                                 onCheckedChange = { viewModel.setShowHeadsUpAlert(it) }
                             )
+                        }
+                    }
+                }
+
+                item {
+                    ProtectionSectionTitle(
+                        "Anti Asal Nelpon & Mode Fokus",
+                        "Saring penelepon yang belum tersimpan di buku kontak HP secara cerdas."
+                    )
+                }
+
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(CallTagRadius.lg),
+                        colors = CardDefaults.cardColors(containerColor = colors.surfaceCard),
+                        border = BorderStroke(1.dp, colors.borderSubtle)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(CallTagSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                        ) {
+                            if (!contactsPermGranted && unknownCallMode != CallTagPreferences.UNKNOWN_MODE_OFF) {
+                                Surface(
+                                    shape = RoundedCornerShape(CallTagRadius.md),
+                                    color = colors.surfaceSubtle,
+                                    border = BorderStroke(1.dp, colors.suspiciousAmber)
+                                ) {
+                                    Column(modifier = Modifier.padding(CallTagSpacing.sm), verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                                        Text("Izin buku kontak belum aktif. Agar kontak pribadi tidak ikut terblokir, mode ini sementara dinonaktifkan.", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+                                        OutlinedButton(onClick = { contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS) }) {
+                                            Text("Berikan Izin Kontak")
+                                        }
+                                    }
+                                }
+                            }
+                            listOf(
+                                Triple(CallTagPreferences.UNKNOWN_MODE_OFF, "Standar (Hanya Penipu)", "Nomor belum disimpan tetap berdering normal."),
+                                Triple(CallTagPreferences.UNKNOWN_MODE_SILENCE, "Senyapkan Nomor Belum Disimpan", "Telepon asing masuk secara senyap tanpa mengganggu dering."),
+                                Triple(CallTagPreferences.UNKNOWN_MODE_BLOCK, "Tolak Nomor Belum Disimpan", "Menolak nomor asing di luar kontak kecuali memenuhi syarat Smart Bypass.")
+                            ).forEach { (modeKey, modeTitle, modeDesc) ->
+                                val selected = unknownCallMode == modeKey
+                                Surface(
+                                    onClick = {
+                                        if (modeKey != CallTagPreferences.UNKNOWN_MODE_OFF && !contactsPermGranted) {
+                                            contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                        }
+                                        viewModel.setUnknownCallMode(modeKey)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(CallTagRadius.md),
+                                    color = if (selected) colors.brandContainer else colors.surfaceSubtle,
+                                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.brandPrimary else colors.borderSubtle)
+                                ) {
+                                    Column(modifier = Modifier.padding(CallTagSpacing.sm)) {
+                                        Text(modeTitle, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = CallTagType.bodySmall)
+                                        Text(modeDesc, color = colors.textSecondary, fontSize = CallTagType.label)
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = colors.borderSubtle)
+                            ProtectionSetting(
+                                title = "Smart Bypass: Panggilan Berulang",
+                                description = "Loloskan nomor bersih yang menelepon 2x dalam 3 menit (keadaan darurat/mendesak).",
+                                checked = repeatCallerBypass,
+                                onCheckedChange = { viewModel.setRepeatCallerBypass(it) }
+                            )
+                            HorizontalDivider(color = colors.borderSubtle)
+                            ProtectionSetting(
+                                title = "Smart Bypass: Kurir & Ojol",
+                                description = "Loloskan nomor bersih bertag kurir/paket/ojol (JNE, J&T, Shopee, Grab, Gojek, Pos).",
+                                checked = courierTagBypass,
+                                onCheckedChange = { viewModel.setCourierTagBypass(it) }
+                            )
+                            HorizontalDivider(color = colors.borderSubtle)
+                            val focusActive = focusUntilMs > System.currentTimeMillis()
+                            Text(
+                                text = if (focusActive) "Mode Fokus Kuliah sedang AKTIF" else "Mode Fokus Kuliah cepat (senyapkan nomor asing sementara)",
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = CallTagType.bodySmall
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!contactsPermGranted) contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                        viewModel.setFocusModeDurationMinutes(60)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("1 Jam") }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!contactsPermGranted) contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                        viewModel.setFocusModeDurationMinutes(120)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("2 Jam") }
+                                if (focusActive) {
+                                    Button(
+                                        onClick = { viewModel.setFocusModeDurationMinutes(null) },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Matikan") }
+                                }
+                            }
                         }
                     }
                 }
@@ -338,6 +466,13 @@ fun SpamGuardScreen(
                         ) {
                             Text("Bahaya penipuan", fontSize = CallTagType.body, fontWeight = FontWeight.Bold)
                         }
+                        OutlinedButton(
+                            onClick = { viewModel.simulateOverlayByLevel("COMMUNITY") },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
+                            shape = RoundedCornerShape(CallTagRadius.md)
+                        ) {
+                            Text("Identitas Komunitas (Teal)", fontSize = CallTagType.body, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
 
@@ -358,7 +493,6 @@ fun SpamGuardScreen(
             }
             if (page == ProtectionPage.History) {
                 when {
-                    !loggedIn -> item { AccountAccessGate(onOpenAccount = onNavigateToAccount) }
                     history.isEmpty() -> item {
                         Text("Belum ada riwayat panggilan.", color = colors.textSecondary, fontSize = CallTagType.body)
                     }

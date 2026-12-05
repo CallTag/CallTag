@@ -7,6 +7,7 @@ import android.util.Log
 import id.calltag.app.BuildConfig
 import id.calltag.app.CallTagApplication
 import id.calltag.app.data.local.entity.CallScreeningLog
+import id.calltag.app.util.LocalContactChecker
 import id.calltag.app.util.PhoneNormalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,87 +75,132 @@ class CallTagScreeningService : CallScreeningService() {
 
                     val repository = app.repository
                     val preferences = app.preferences
+                    val now = System.currentTimeMillis()
+                    val hasContactsPerm = LocalContactChecker.hasContactsPermission(applicationContext)
+                    val savedInContacts = hasContactsPerm && LocalContactChecker.isSavedInContacts(applicationContext, rawNumber)
 
-                    val lookupResult = runCatching {
-                        repository.screenIncomingPhone(normalizedE164)
-                    }.getOrNull()
-
-                    val isVerified = !lookupResult?.phoneTag?.verifiedLabel.isNullOrBlank()
-                    if (lookupResult == null ||
-                        (!isVerified && (
-                            lookupResult.phoneTag.reputationLevel.equals("CLEAN", ignoreCase = true) ||
-                                lookupResult.phoneTag.reputationLevel.equals("UNKNOWN", ignoreCase = true)
-                            ))
-                    ) {
+                    if (savedInContacts) {
                         if (responded.compareAndSet(false, true)) {
                             allowIncomingCall(callDetails)
                         }
                         return@withTimeoutOrNull
                     }
 
-                    val phoneTag = lookupResult.phoneTag
+                    val lookupResult = runCatching {
+                        repository.screenIncomingPhone(normalizedE164)
+                    }.getOrNull()
+
+                    val offlineVerified = runCatching {
+                        app.database.verifiedNumberDao().findActiveByPhone(normalizedE164, now)
+                    }.getOrNull()
+
+                    val recentCallsCount = runCatching {
+                        app.database.callScreeningLogDao().countRecentForPhone(
+                            normalizedE164,
+                            now - 180_000L
+                        )
+                    }.getOrDefault(0)
+
                     val autoBlockEnabled = preferences.isAutoBlockScammerEnabled()
                     val showAlert = preferences.showHeadsUpAlertFlow.first()
-                    val shouldBlock = PhoneNormalizer.shouldAutoBlock(
-                        reputationLevel = phoneTag.reputationLevel,
-                        spamScore = phoneTag.spamScore,
-                        primaryCategory = phoneTag.primaryCategory,
-                        autoBlockEnabled = autoBlockEnabled,
-                        source = phoneTag.source,
-                        fetchedAtEpochMs = phoneTag.fetchedAtEpochMs,
-                        isWhitelisted = isVerified ||
-                            preferences.isPersonallyWhitelisted(normalizedE164),
-                        phoneE164 = phoneTag.phoneE164
+                    val unknownMode = preferences.unknownCallModeFlow.first()
+                    val focusUntil = preferences.focusModeUntilEpochMsFlow.first()
+                    val repeatBypass = preferences.repeatCallerBypassFlow.first()
+                    val courierBypass = preferences.courierTagBypassFlow.first()
+                    val personallyWhitelisted = preferences.isPersonallyWhitelisted(normalizedE164)
+
+                    val decision = CallScreeningPolicy.evaluateIncomingCall(
+                        ScreeningInput(
+                            phoneE164 = normalizedE164,
+                            isEmergencyOrShortCode = false,
+                            hasContactsPermission = hasContactsPerm,
+                            isSavedInContacts = false,
+                            isPersonallyWhitelisted = personallyWhitelisted,
+                            cachedPhoneTag = lookupResult?.phoneTag,
+                            offlineVerified = offlineVerified,
+                            autoBlockScammer = autoBlockEnabled,
+                            unknownCallMode = unknownMode,
+                            focusModeActive = focusUntil > now,
+                            repeatCallerBypass = repeatBypass,
+                            courierTagBypass = courierBypass,
+                            hasRecentCallWithin3Min = recentCallsCount > 0,
+                            nowEpochMs = now
+                        )
                     )
 
-                    val maskedPhone = PhoneNormalizer.maskPhone(phoneTag.phoneE164)
+                    val maskedPhone = PhoneNormalizer.maskPhone(normalizedE164)
                     if (BuildConfig.DEBUG) {
                         Log.i(
                             TAG,
-                            "Screened call from $maskedPhone: level=${phoneTag.reputationLevel}, " +
-                                "verified=$isVerified, source=${phoneTag.source}, blocked=$shouldBlock"
+                            "Screened call from $maskedPhone: action=${decision.action}, reason=${decision.reason}"
                         )
                     }
 
                     if (responded.compareAndSet(false, true)) {
-                        if (shouldBlock) {
-                            val rejectResponse = CallResponse.Builder()
-                                .setDisallowCall(true)
-                                .setRejectCall(true)
-                                .setSkipCallLog(false)
-                                .setSkipNotification(false)
-                                .build()
-                            respondToCall(callDetails, rejectResponse)
-                        } else {
-                            allowIncomingCall(callDetails)
+                        when (decision.action) {
+                            ScreeningAction.BLOCK -> {
+                                val rejectResponse = CallResponse.Builder()
+                                    .setDisallowCall(true)
+                                    .setRejectCall(true)
+                                    .setSkipCallLog(false)
+                                    .setSkipNotification(false)
+                                    .build()
+                                respondToCall(callDetails, rejectResponse)
+                            }
+                            ScreeningAction.SILENCE -> {
+                                val builder = CallResponse.Builder()
+                                    .setDisallowCall(false)
+                                    .setRejectCall(false)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    builder.setSilenceCall(true)
+                                }
+                                respondToCall(callDetails, builder.build())
+                            }
+                            ScreeningAction.ALLOW -> allowIncomingCall(callDetails)
                         }
                     }
 
-                    // Jalankan pencatatan riwayat & alert di scope aplikasi agar tidak terpotong onDestroy() Telecom.
-                    // Simpan E.164 asli secara lokal (allowBackup=false & dibersihkan saat hapus akun)
-                    // agar riwayat panggilan dapat diklik untuk cek ulang, lapor, atau pengecualian.
-                    val appContext = applicationContext
-                    app.applicationScope.launch {
-                        runCatching {
-                            repository.recordScreeningLog(
-                                CallScreeningLog(
-                                    phoneE164 = phoneTag.phoneE164,
-                                    tagLabel = phoneTag.topCommunityLabel,
-                                    categoryCode = phoneTag.primaryCategory,
-                                    reputationLevel = if (isVerified) "VERIFIED" else phoneTag.reputationLevel,
-                                    spamScore = phoneTag.spamScore,
-                                    wasBlocked = shouldBlock,
-                                    detectionSource = lookupResult.source
-                                ),
-                                owner = historyOwner
-                            )
+                    val alertTag = decision.alertTag
+                    if (decision.shouldRecordLog && alertTag != null) {
+                        val appContext = applicationContext
+                        val logLabel = when (decision.reason) {
+                            ScreeningReason.UNSAVED_SILENCED -> alertTag.topCommunityLabel.ifBlank { "Disenyapkan · Nomor belum disimpan" }
+                            ScreeningReason.UNSAVED_BLOCKED -> alertTag.topCommunityLabel.ifBlank { "Ditolak · Nomor belum disimpan" }
+                            ScreeningReason.REPEAT_CALLER_BYPASS -> "${alertTag.topCommunityLabel} (Panggilan berulang)"
+                            else -> alertTag.topCommunityLabel
                         }
-                        CallerIdNotifier.showCallerAlert(
-                            context = appContext,
-                            phoneTag = phoneTag,
-                            wasAutoBlocked = shouldBlock,
-                            showNotification = showAlert
-                        )
+                        val repLabel = if (!alertTag.verifiedLabel.isNullOrBlank()) "VERIFIED" else alertTag.reputationLevel
+                        app.applicationScope.launch {
+                            runCatching {
+                                repository.recordScreeningLog(
+                                    CallScreeningLog(
+                                        phoneE164 = alertTag.phoneE164,
+                                        tagLabel = logLabel,
+                                        categoryCode = alertTag.primaryCategory,
+                                        reputationLevel = repLabel,
+                                        spamScore = alertTag.spamScore,
+                                        wasBlocked = decision.action == ScreeningAction.BLOCK,
+                                        detectionSource = lookupResult?.source ?: alertTag.source,
+                                        actionTaken = when (decision.reason) {
+                                            ScreeningReason.UNSAVED_SILENCED -> "SILENCED"
+                                            ScreeningReason.REPEAT_CALLER_BYPASS -> "REPEAT_BYPASS"
+                                            ScreeningReason.COURIER_BYPASS -> "COURIER_BYPASS"
+                                            else -> if (decision.action == ScreeningAction.BLOCK) "BLOCKED" else "ALLOWED"
+                                        }
+                                    ),
+                                    owner = historyOwner
+                                )
+                            }
+                            if (decision.showAlert) {
+                                CallerIdNotifier.showCallerAlert(
+                                    context = appContext,
+                                    phoneTag = alertTag,
+                                    wasAutoBlocked = decision.action == ScreeningAction.BLOCK,
+                                    showNotification = showAlert,
+                                    screeningReason = decision.reason
+                                )
+                            }
+                        }
                     }
                 }
             } finally {

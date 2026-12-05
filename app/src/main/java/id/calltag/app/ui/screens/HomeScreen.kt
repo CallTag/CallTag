@@ -1,5 +1,6 @@
 package id.calltag.app.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,6 +10,9 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import id.calltag.app.util.ClipboardPhoneExtractor
+import id.calltag.app.util.LocalContactChecker
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -169,6 +173,27 @@ fun HomeScreen(
     val overlayPreview by viewModel.activeOverlayPreview.collectAsState()
     val screeningLogs by viewModel.recentScreeningLogs.collectAsState(initial = emptyList())
     val autoBlockEnabled by viewModel.autoBlockScammer.collectAsState()
+    val focusUntilMs by viewModel.focusModeUntilEpochMs.collectAsState()
+    val contactSyncAuto by viewModel.contactSyncAutoEnabled.collectAsState()
+
+    var clipboardCandidate by remember { mutableStateOf<String?>(null) }
+    var dismissedClipboardPhone by rememberSaveable { mutableStateOf("") }
+    var showFocusDialog by remember { mutableStateOf(false) }
+
+    fun scanClipboardPhone() {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val rawText = clipboard?.primaryClip
+            ?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)
+            ?.coerceToText(context)
+            ?.toString()
+        val found = ClipboardPhoneExtractor.extractPhoneOrNull(rawText)
+        clipboardCandidate = if (found != null && found != dismissedClipboardPhone && found != PhoneNormalizer.normalizeToE164(searchQuery)) {
+            found
+        } else {
+            null
+        }
+    }
 
     var isRoleHeld by remember {
         mutableStateOf(RolePermissionManager.isCallScreeningRoleHeld(context))
@@ -199,6 +224,7 @@ fun HomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshPermissionStates()
+                scanClipboardPhone()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -232,6 +258,13 @@ fun HomeScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         refreshPermissionStates()
+    }
+
+    val focusContactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) showFocusDialog = true
+        else Toast.makeText(context, "Izin kontak dibutuhkan agar Mode Fokus tidak menyenyapkan teman Anda.", Toast.LENGTH_LONG).show()
     }
 
     LazyColumn(
@@ -279,6 +312,96 @@ fun HomeScreen(
                     viewModel.performPhoneLookup(phone)
                 }
             )
+        }
+
+        val pasteCandidate = clipboardCandidate
+        if (pasteCandidate != null) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(CallTagRadius.md),
+                    color = colors.brandContainer,
+                    border = BorderStroke(1.dp, colors.brandPrimary.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Nomor di papan klip terdeteksi", color = colors.textSecondary, fontSize = CallTagType.caption, fontWeight = FontWeight.Bold)
+                            Text(pasteCandidate, style = CallTagDesign.monoStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary))
+                        }
+                        TextButton(onClick = {
+                            clipboardCandidate = null
+                            dismissedClipboardPhone = pasteCandidate
+                            viewModel.performPhoneLookup(pasteCandidate)
+                        }) {
+                            Text("Cek Sekarang", color = colors.brandPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(onClick = {
+                            dismissedClipboardPhone = pasteCandidate
+                            clipboardCandidate = null
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Tutup saran clipboard", tint = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            val focusActive = focusUntilMs > System.currentTimeMillis()
+            val focusSummary = when {
+                !focusActive -> "Mode Fokus Kuliah: Mati · ketuk untuk menyenyapkan nomor belum disimpan saat kelas/ujian"
+                focusUntilMs == Long.MAX_VALUE -> "Mode Fokus Kuliah: AKTIF (sampai dimatikan)"
+                else -> {
+                    val mins = ((focusUntilMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
+                    "Mode Fokus Kuliah: AKTIF ($mins menit tersisa)"
+                }
+            }
+            Surface(
+                onClick = {
+                    if (focusActive) {
+                        showFocusDialog = true
+                    } else if (LocalContactChecker.hasContactsPermission(context)) {
+                        showFocusDialog = true
+                    } else {
+                        focusContactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(CallTagRadius.md),
+                color = if (focusActive) colors.brandContainer else colors.surfaceCard,
+                border = BorderStroke(1.dp, if (focusActive) colors.brandPrimary else colors.borderSubtle)
+            ) {
+                Text(
+                    text = focusSummary,
+                    modifier = Modifier.padding(horizontal = CallTagSpacing.md, vertical = CallTagSpacing.sm),
+                    color = if (focusActive) colors.brandPrimary else colors.textSecondary,
+                    fontSize = CallTagType.bodySmall,
+                    fontWeight = if (focusActive) FontWeight.Bold else FontWeight.Medium
+                )
+            }
+        }
+
+        if (isLoggedIn && !contactSyncAuto) {
+            item {
+                Surface(
+                    onClick = onNavigateToAccount,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(CallTagRadius.md),
+                    color = colors.surfaceCard,
+                    border = BorderStroke(1.dp, colors.borderSubtle)
+                ) {
+                    Text(
+                        text = "Sinkronisasi kontak komunitas belum aktif. Ketuk untuk mengaktifkan di menu Akun agar nama penelepon komunitas tampil lengkap.",
+                        modifier = Modifier.padding(CallTagSpacing.sm),
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.bodySmall
+                    )
+                }
+            }
         }
 
         item {
@@ -357,9 +480,7 @@ fun HomeScreen(
             )
         }
 
-        if (!isLoggedIn) {
-            item { AccountAccessGate(onOpenAccount = onNavigateToAccount) }
-        } else if (screeningLogs.isEmpty()) {
+        if (screeningLogs.isEmpty()) {
             item { EmptyHistoryCard() }
         } else {
             items(screeningLogs, key = { it.id }) { logItem ->
@@ -373,6 +494,36 @@ fun HomeScreen(
                 )
             }
         }
+    }
+
+    if (showFocusDialog) {
+        val activeNow = focusUntilMs > System.currentTimeMillis()
+        AlertDialog(
+            onDismissRequest = { showFocusDialog = false },
+            title = { Text("Mode Fokus Kuliah") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                    Text("Nomor yang belum tersimpan di kontak akan berdering senyap (darurat, nomor resmi, kurir & panggilan berulang 2x/3 menit tetap lolos).")
+                    OutlinedButton(onClick = { viewModel.setFocusModeDurationMinutes(60); showFocusDialog = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Aktifkan 1 Jam")
+                    }
+                    OutlinedButton(onClick = { viewModel.setFocusModeDurationMinutes(120); showFocusDialog = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Aktifkan 2 Jam")
+                    }
+                    OutlinedButton(onClick = { viewModel.setFocusModeDurationMinutes(-1); showFocusDialog = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Aktifkan Sampai Dimatikan")
+                    }
+                    if (activeNow) {
+                        Button(onClick = { viewModel.setFocusModeDurationMinutes(null); showFocusDialog = false }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Matikan Mode Fokus")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFocusDialog = false }) { Text("Tutup") }
+            }
+        )
     }
 }
 
@@ -630,7 +781,7 @@ private fun CallerProfileResultCard(
         LookupDisplayStatus.DANGER_SCAM -> "DANGER_SCAM"
         LookupDisplayStatus.SPAM -> "SPAM"
         LookupDisplayStatus.SUSPICIOUS -> "SUSPICIOUS"
-        LookupDisplayStatus.VERIFIED -> "VERIFIED"
+        LookupDisplayStatus.VERIFIED, LookupDisplayStatus.COMMUNITY_TAGGED -> "VERIFIED"
         LookupDisplayStatus.CLEAN_OBSERVED -> "CLEAN"
         LookupDisplayStatus.UNKNOWN, LookupDisplayStatus.OFFLINE -> "UNKNOWN"
     }
@@ -638,6 +789,7 @@ private fun CallerProfileResultCard(
     val containerColor = CallTagDesign.reputationContainerColor(visualLevelKey)
     val statusText = when (result.displayStatus) {
         LookupDisplayStatus.OFFLINE -> "Offline (Belum Dicek)"
+        LookupDisplayStatus.COMMUNITY_TAGGED -> if (pt.contactTagCount > 0) "Identitas Komunitas · ${pt.contactTagCount} penyimpan" else "Identitas Komunitas"
         else -> CallTagDesign.reputationLabel(visualLevelKey, pt.pendingDangerReview, pt.moderatorConfirmedDanger)
     }
     val confidenceLabel = when (result.confidence) {
@@ -763,8 +915,11 @@ private fun CallerProfileResultCard(
                 }
             }
 
-            // Skor risiko — sembunyikan meteran 0/100 saat status UNKNOWN atau OFFLINE agar tidak menipu.
-            if (!isUnverifiedOrOffline) {
+            // Skor risiko — sembunyikan meteran 0/100 saat UNKNOWN, OFFLINE, atau COMMUNITY_TAGGED bersih agar tidak menipu.
+            val showRiskMeter = !isUnverifiedOrOffline &&
+                result.displayStatus != LookupDisplayStatus.COMMUNITY_TAGGED &&
+                result.displayStatus != LookupDisplayStatus.VERIFIED
+            if (showRiskMeter) {
                 Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -806,18 +961,34 @@ private fun CallerProfileResultCard(
                 )
             }
 
-            // Awan #Tag komunitas.
+            // Awan #Tag komunitas (semua variasi tag gratis tanpa paywall).
+            var showAllTags by rememberSaveable(pt.phoneE164) { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                Text(text = "#Tag komunitas", color = colors.textPrimary, fontSize = CallTagType.subtitle, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (hashtags.isNotEmpty()) "Semua #Tag komunitas (${hashtags.size})" else "#Tag komunitas",
+                    color = colors.textPrimary,
+                    fontSize = CallTagType.subtitle,
+                    fontWeight = FontWeight.Bold
+                )
                 if (hashtags.isEmpty()) {
                     Text(text = "Belum ada #Tag untuk nomor ini.", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
                 } else {
+                    val visibleTags = if (showAllTags || hashtags.size <= 6) hashtags else hashtags.take(6)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
                         verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                     ) {
-                        hashtags.forEach { tag -> TagChip(text = tag, fg = badgeColor, bg = containerColor) }
+                        visibleTags.forEach { tag -> TagChip(text = tag, fg = badgeColor, bg = containerColor) }
+                    }
+                    if (hashtags.size > 6) {
+                        TextButton(onClick = { showAllTags = !showAllTags }) {
+                            Text(
+                                text = if (showAllTags) "Tampilkan lebih ringkas" else "Lihat semua ${hashtags.size} tag (gratis)",
+                                color = colors.brandPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -839,13 +1010,15 @@ private fun CallerProfileResultCard(
                 }
                 if (result.displayStatus == LookupDisplayStatus.SUSPICIOUS ||
                     result.displayStatus == LookupDisplayStatus.SPAM ||
-                    result.displayStatus == LookupDisplayStatus.DANGER_SCAM
+                    result.displayStatus == LookupDisplayStatus.DANGER_SCAM ||
+                    result.displayStatus == LookupDisplayStatus.COMMUNITY_TAGGED ||
+                    result.displayStatus == LookupDisplayStatus.CLEAN_OBSERVED
                 ) {
                     OutlinedButton(
                         onClick = onDisputeThisPhone,
                         modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
                         shape = RoundedCornerShape(CallTagRadius.md)
-                    ) { Text("Ajukan koreksi", color = colors.brandPrimary, fontWeight = FontWeight.SemiBold) }
+                    ) { Text("Ajukan koreksi / hapus tag keliru", color = colors.brandPrimary, fontWeight = FontWeight.SemiBold) }
                 }
                 if (whatsAppUrl != null) {
                     OutlinedButton(

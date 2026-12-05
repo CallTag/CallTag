@@ -243,6 +243,22 @@ class CallTagTahap5UnitTest {
         )
         assertEquals(LookupDisplayStatus.VERIFIED, verified.displayStatus)
         assertEquals(ConfidenceTier.HIGH, verified.confidence)
+
+        // 8. CLEAN dengan contactTagCount > 0 (tag buku kontak komunitas) -> COMMUNITY_TAGGED, bukan UNKNOWN atau VERIFIED
+        val communityTagged = CallTagRepository.resolveLookupResult(
+            e164 = "+6281234567890",
+            availability = LookupAvailability.AVAILABLE,
+            entity = sampleEntity(
+                reputation = ReputationLevels.CLEAN,
+                reporters = 0,
+                source = "SERVER",
+                fetchedAt = now,
+                expiresAt = now + 90L * 24 * 60 * 60 * 1000L
+            ).copy(contactTagCount = 4, topCommunityLabel = "Budi TI-5A"),
+            nowEpochMs = now
+        )
+        assertEquals(LookupDisplayStatus.COMMUNITY_TAGGED, communityTagged.displayStatus)
+        assertEquals("Budi TI-5A", communityTagged.statusHeadline)
     }
 
     @Test

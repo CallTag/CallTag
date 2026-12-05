@@ -121,16 +121,29 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun migrationChainCoversVersion1Through6Continuously() {
+    fun migration6To7AddsVerifiedNumbersAndScreeningMetadata() {
+        val migration = CallTagDatabase.MIGRATION_6_7
+        assertEquals(6, migration.startVersion)
+        assertEquals(7, migration.endVersion)
+
+        val joined = runMigrationAndCaptureSql(migration).joinToString("\n")
+        assertTrue(joined.contains("CREATE TABLE IF NOT EXISTS `verified_numbers`"))
+        assertTrue(joined.contains("ALTER TABLE cached_phone_tags ADD COLUMN contact_tag_count INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(joined.contains("ALTER TABLE call_screening_logs ADD COLUMN action_taken TEXT NOT NULL DEFAULT 'ALLOWED'"))
+    }
+
+    @Test
+    fun migrationChainCoversVersion1Through7Continuously() {
         val chain = listOf(
             CallTagDatabase.MIGRATION_1_2,
             CallTagDatabase.MIGRATION_2_3,
             CallTagDatabase.MIGRATION_3_4,
             CallTagDatabase.MIGRATION_4_5,
-            CallTagDatabase.MIGRATION_5_6
+            CallTagDatabase.MIGRATION_5_6,
+            CallTagDatabase.MIGRATION_6_7
         )
         assertEquals(1, chain.first().startVersion)
-        assertEquals(6, chain.last().endVersion)
+        assertEquals(7, chain.last().endVersion)
         for (i in 0 until chain.size - 1) {
             assertEquals(chain[i].endVersion, chain[i + 1].startVersion)
         }

@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import id.calltag.app.CallTagApplication
 import id.calltag.app.data.remote.NetworkModule
+import id.calltag.app.util.LocalContactChecker
 import java.util.concurrent.TimeUnit
 
 /**
@@ -108,6 +109,55 @@ class SyncWorker(
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(UNIQUE_IMMEDIATE, ExistingWorkPolicy.REPLACE, req)
+        }
+    }
+}
+
+/**
+ * Worker sinkronisasi buku kontak otomatis setiap 24 jam selama pengguna mengaktifkannya.
+ */
+class ContactSyncWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? CallTagApplication ?: return Result.failure()
+        NetworkModule.init(app.preferences)
+        if (!app.preferences.isLoggedInSync() ||
+            !app.preferences.contactSyncAutoEnabledSync() ||
+            !LocalContactChecker.hasContactsPermission(app)
+        ) {
+            return Result.success()
+        }
+
+        val res = app.contactSyncManager.syncDeviceContacts()
+        return if (res.isSuccess) {
+            Result.success()
+        } else if (runAttemptCount < 3) {
+            Result.retry()
+        } else {
+            Result.failure()
+        }
+    }
+
+    companion object {
+        private const val UNIQUE_PERIODIC = "calltag_periodic_contact_sync"
+
+        fun schedulePeriodic(context: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val req = PeriodicWorkRequestBuilder<ContactSyncWorker>(24, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniquePeriodicWork(UNIQUE_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_PERIODIC)
         }
     }
 }

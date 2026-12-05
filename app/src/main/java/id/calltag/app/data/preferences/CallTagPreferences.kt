@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,33 +86,44 @@ class CallTagPreferences(private val context: Context) {
     val darkModeFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_DARK_MODE] ?: false }
     suspend fun setDarkMode(enabled: Boolean) { context.dataStore.edit { it[KEY_DARK_MODE] = enabled } }
 
-    private fun whitelistKey() = stringSetPreferencesKey("personal_whitelist_${sessionIdSync()}")
-    val personalWhitelistFlow: Flow<Set<String>> = combine(sessionRevision, context.dataStore.data) { _, prefs ->
-        if (isLoggedInSync()) prefs[whitelistKey()] ?: emptySet() else emptySet()
+    private fun whitelistKey(): Preferences.Key<Set<String>> {
+        val scope = sessionIdSync().ifBlank { "local_device" }
+        return stringSetPreferencesKey("personal_whitelist_$scope")
     }
+
+    val personalWhitelistFlow: Flow<Set<String>> = combine(sessionRevision, context.dataStore.data) { _, prefs ->
+        prefs[whitelistKey()] ?: emptySet()
+    }
+
     suspend fun addPersonalWhitelist(rawPhone: String) {
-        check(isLoggedInSync()) { "Masuk akun untuk mengelola daftar pengecualian." }
         val phone = PhoneNormalizer.normalizeToE164(rawPhone)
         require(phone.length >= 8) { "Nomor telepon tidak valid." }
         val key = whitelistKey()
+        val wasLoggedIn = isLoggedInSync()
         val generation = sessionGenerationSync()
         context.dataStore.edit {
-            check(isLoggedInSync() && generation == sessionGenerationSync()) { "Sesi berubah. Silakan coba kembali." }
+            if (wasLoggedIn) {
+                check(isLoggedInSync() && generation == sessionGenerationSync()) { "Sesi berubah. Silakan coba kembali." }
+            }
             it[key] = (it[key] ?: emptySet()) + phone
         }
     }
+
     suspend fun removePersonalWhitelist(rawPhone: String) {
-        check(isLoggedInSync()) { "Masuk akun untuk mengelola daftar pengecualian." }
         val phone = PhoneNormalizer.normalizeToE164(rawPhone)
         val key = whitelistKey()
+        val wasLoggedIn = isLoggedInSync()
         val generation = sessionGenerationSync()
         context.dataStore.edit {
-            check(isLoggedInSync() && generation == sessionGenerationSync()) { "Sesi berubah. Silakan coba kembali." }
+            if (wasLoggedIn) {
+                check(isLoggedInSync() && generation == sessionGenerationSync()) { "Sesi berubah. Silakan coba kembali." }
+            }
             it[key] = (it[key] ?: emptySet()) - phone
         }
     }
+
     suspend fun isPersonallyWhitelisted(phone: String): Boolean =
-        isLoggedInSync() && PhoneNormalizer.normalizeToE164(phone) in personalWhitelistFlow.first()
+        PhoneNormalizer.normalizeToE164(phone) in personalWhitelistFlow.first()
 
     companion object {
         private val KEY_DARK_MODE = booleanPreferencesKey("dark_mode")
@@ -121,9 +134,88 @@ class CallTagPreferences(private val context: Context) {
         private val KEY_INSTALL_ID = stringPreferencesKey("install_id")
         private val KEY_SELECTED_CITY = stringPreferencesKey("selected_city")
 
+        private val KEY_ONBOARDING_VERSION = intPreferencesKey("onboarding_completed_version")
+        private val KEY_CONTACT_SYNC_CONSENT = booleanPreferencesKey("contact_sync_consent_accepted")
+        private val KEY_CONTACT_SYNC_AUTO = booleanPreferencesKey("contact_sync_auto_enabled")
+        private val KEY_LAST_CONTACT_SYNC_AT = longPreferencesKey("last_contact_sync_at_ms")
+        private val KEY_LAST_CONTACT_SYNC_COUNT = intPreferencesKey("last_contact_sync_count")
+        private val KEY_UNKNOWN_CALL_MODE = stringPreferencesKey("unknown_call_mode")
+        private val KEY_REPEAT_CALLER_BYPASS = booleanPreferencesKey("repeat_caller_bypass")
+        private val KEY_COURIER_TAG_BYPASS = booleanPreferencesKey("courier_tag_bypass")
+        private val KEY_FOCUS_MODE_UNTIL_MS = longPreferencesKey("focus_mode_until_epoch_ms")
+
+        const val UNKNOWN_MODE_OFF = "OFF"
+        const val UNKNOWN_MODE_SILENCE = "SILENCE_UNSAVED"
+        const val UNKNOWN_MODE_BLOCK = "BLOCK_UNSAVED"
+
         private const val PREF_ACCESS_TOKEN = "access_token"
         private const val PREF_REFRESH_TOKEN = "refresh_token"
         private const val PREF_INSTALL_ID = "install_id"
+        private const val PREF_CONTACT_SYNC_AUTO = "contact_sync_auto_sync"
+    }
+
+    val onboardingCompletedVersionFlow: Flow<Int> = context.dataStore.data.map { it[KEY_ONBOARDING_VERSION] ?: 0 }
+    val contactSyncConsentAcceptedFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_CONTACT_SYNC_CONSENT] ?: false }
+    val contactSyncAutoEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_CONTACT_SYNC_AUTO] ?: false }
+    val lastContactSyncAtFlow: Flow<Long> = context.dataStore.data.map { it[KEY_LAST_CONTACT_SYNC_AT] ?: 0L }
+    val lastContactSyncCountFlow: Flow<Int> = context.dataStore.data.map { it[KEY_LAST_CONTACT_SYNC_COUNT] ?: 0 }
+    val unknownCallModeFlow: Flow<String> = context.dataStore.data.map { it[KEY_UNKNOWN_CALL_MODE] ?: UNKNOWN_MODE_OFF }
+    val repeatCallerBypassFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_REPEAT_CALLER_BYPASS] ?: true }
+    val courierTagBypassFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_COURIER_TAG_BYPASS] ?: true }
+    val focusModeUntilEpochMsFlow: Flow<Long> = context.dataStore.data.map { it[KEY_FOCUS_MODE_UNTIL_MS] ?: 0L }
+
+    fun contactSyncAutoEnabledSync(): Boolean = authPrefs.getBoolean(PREF_CONTACT_SYNC_AUTO, false)
+
+    suspend fun setOnboardingCompletedVersion(version: Int) {
+        context.dataStore.edit { it[KEY_ONBOARDING_VERSION] = version }
+    }
+
+    suspend fun setContactSyncConsentAccepted(accepted: Boolean) {
+        context.dataStore.edit { it[KEY_CONTACT_SYNC_CONSENT] = accepted }
+    }
+
+    suspend fun setContactSyncAutoEnabled(enabled: Boolean) {
+        authPrefs.edit().putBoolean(PREF_CONTACT_SYNC_AUTO, enabled).apply()
+        context.dataStore.edit { it[KEY_CONTACT_SYNC_AUTO] = enabled }
+    }
+
+    suspend fun recordContactSyncResult(syncedAtMs: Long, totalContributed: Int, autoEnabled: Boolean) {
+        authPrefs.edit().putBoolean(PREF_CONTACT_SYNC_AUTO, autoEnabled).apply()
+        context.dataStore.edit {
+            it[KEY_LAST_CONTACT_SYNC_AT] = syncedAtMs
+            it[KEY_LAST_CONTACT_SYNC_COUNT] = totalContributed
+            it[KEY_CONTACT_SYNC_AUTO] = autoEnabled
+        }
+    }
+
+    suspend fun clearContactSyncMetadata() {
+        authPrefs.edit().putBoolean(PREF_CONTACT_SYNC_AUTO, false).apply()
+        context.dataStore.edit {
+            it[KEY_CONTACT_SYNC_AUTO] = false
+            it[KEY_LAST_CONTACT_SYNC_AT] = 0L
+            it[KEY_LAST_CONTACT_SYNC_COUNT] = 0
+        }
+    }
+
+    suspend fun setUnknownCallMode(mode: String) {
+        val normalized = when (mode.uppercase()) {
+            UNKNOWN_MODE_SILENCE -> UNKNOWN_MODE_SILENCE
+            UNKNOWN_MODE_BLOCK -> UNKNOWN_MODE_BLOCK
+            else -> UNKNOWN_MODE_OFF
+        }
+        context.dataStore.edit { it[KEY_UNKNOWN_CALL_MODE] = normalized }
+    }
+
+    suspend fun setRepeatCallerBypass(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_REPEAT_CALLER_BYPASS] = enabled }
+    }
+
+    suspend fun setCourierTagBypass(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_COURIER_TAG_BYPASS] = enabled }
+    }
+
+    suspend fun setFocusModeUntilEpochMs(untilEpochMs: Long) {
+        context.dataStore.edit { it[KEY_FOCUS_MODE_UNTIL_MS] = untilEpochMs }
     }
 
     val autoBlockScammerFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -244,10 +336,12 @@ class CallTagPreferences(private val context: Context) {
                 ownedReportIds.forEach { remove("report_owner_$it") }
             }.commit()
         }
-        if (sessionId.isNotBlank()) {
-            context.dataStore.edit { prefs ->
+        clearContactSyncMetadata()
+        context.dataStore.edit { prefs ->
+            if (sessionId.isNotBlank()) {
                 prefs.remove(stringSetPreferencesKey("personal_whitelist_$sessionId"))
             }
+            prefs.remove(stringSetPreferencesKey("personal_whitelist_local_device"))
         }
     }
 

@@ -95,9 +95,11 @@ fun EmergencyScreen(
     LaunchedEffect(viewModel) { viewModel.refreshEmergencyDirectory() }
     val nationalNumbers by viewModel.nationalEmergencyContacts.collectAsState()
     val localDirectory by viewModel.filteredLocalEmergencyContacts.collectAsState()
+    val verifiedDirectory by viewModel.verifiedDirectory.collectAsState()
     val selectedProvince by viewModel.selectedProvince.collectAsState()
     val selectedCity by viewModel.selectedCity.collectAsState()
     val selectedAgencyType by viewModel.selectedAgencyType.collectAsState()
+    var verifiedFilter by remember { mutableStateOf("CAMPUS_FIRST") }
 
     val allLocalContacts by viewModel.localEmergencyContacts.collectAsState()
     val provinceOptions = directoryOptions(allLocalContacts.map { it.province }, "Semua provinsi")
@@ -295,6 +297,78 @@ fun EmergencyScreen(
                     },
                     onOpenMap = { openEmergencyMap(context, localContact) }
                 )
+            }
+        }
+
+        // 4. Layanan Resmi & Kampus Terverifikasi (offline cache + backend).
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                Text(
+                    text = "Layanan Resmi & Kampus (${verifiedDirectory.size})",
+                    color = colors.textPrimary,
+                    fontSize = CallTagType.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Nomor terverifikasi Bank, OJK, Ekspedisi, dan Layanan Kampus.",
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                    listOf(
+                        "CAMPUS_FIRST" to "Semua (${verifiedDirectory.size})",
+                        "CAMPUS" to "Kampus (${verifiedDirectory.count { it.kind == "CAMPUS" }})",
+                        "OFFICIAL" to "Bank/Instansi"
+                    ).forEach { (key, label) ->
+                        val active = verifiedFilter == key
+                        OutlinedButton(
+                            onClick = { verifiedFilter = key },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (active) colors.brandContainer else Color.Transparent,
+                                contentColor = if (active) colors.brandPrimary else colors.textSecondary
+                            )
+                        ) { Text(label, fontSize = CallTagType.label, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+
+        val displayedVerified = when (verifiedFilter) {
+            "CAMPUS" -> verifiedDirectory.filter { it.kind == "CAMPUS" }
+            "OFFICIAL" -> verifiedDirectory.filter { it.kind == "OFFICIAL" || it.kind == "PUBLIC_SERVICE" }
+            else -> verifiedDirectory.sortedWith(compareByDescending<id.calltag.app.data.local.entity.CachedVerifiedNumber> { it.kind == "CAMPUS" }.thenBy { it.displayLabel })
+        }
+        if (displayedVerified.isEmpty()) {
+            item {
+                Text(
+                    text = if (verifiedFilter == "CAMPUS") "Belum ada nomor kampus yang ditambahkan admin." else "Daftar nomor resmi sedang disinkronkan.",
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.bodySmall
+                )
+            }
+        } else {
+            items(displayedVerified.take(40), key = { "ver_${it.phoneE164}" }) { v ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(CallTagRadius.md),
+                    color = colors.surfaceCard,
+                    border = BorderStroke(1.dp, colors.borderSubtle)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(CallTagSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(v.displayLabel, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = CallTagType.body)
+                            Text(v.phoneE164, style = CallTagDesign.monoStyle(fontSize = 13.sp, color = colors.textSecondary, fontWeight = FontWeight.SemiBold))
+                            Text(if (v.kind == "CAMPUS") "Layanan Kampus" else "Terverifikasi (${v.kind})", color = colors.brandPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(onClick = { dialNumber(context, v.phoneE164) }) {
+                            Icon(Icons.Default.Call, contentDescription = "Telepon", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
             }
         }
     }

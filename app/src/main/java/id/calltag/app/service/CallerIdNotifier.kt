@@ -70,20 +70,22 @@ object CallerIdNotifier {
         context: Context,
         phoneTag: CachedPhoneTag,
         wasAutoBlocked: Boolean,
-        showNotification: Boolean
+        showNotification: Boolean,
+        screeningReason: ScreeningReason? = null
     ) {
         if (!showNotification) return
         ensureNotificationChannel(context)
-        showHeadsUpNotification(context, phoneTag, wasAutoBlocked)
+        showHeadsUpNotification(context, phoneTag, wasAutoBlocked, screeningReason)
         if (Settings.canDrawOverlays(context)) {
-            showOverlayBanner(context, phoneTag, wasAutoBlocked)
+            showOverlayBanner(context, phoneTag, wasAutoBlocked, screeningReason)
         }
     }
 
     private fun showHeadsUpNotification(
         context: Context,
         phoneTag: CachedPhoneTag,
-        wasAutoBlocked: Boolean
+        wasAutoBlocked: Boolean,
+        screeningReason: ScreeningReason?
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -105,13 +107,19 @@ object CallerIdNotifier {
         )
 
         val isVerified = !phoneTag.verifiedLabel.isNullOrBlank()
+        val isCommunityClean = !isVerified && phoneTag.reputationLevel.equals("CLEAN", ignoreCase = true)
         val statusPrefix = when {
             isVerified -> "TERVERIFIKASI RESMI"
+            screeningReason == ScreeningReason.UNSAVED_BLOCKED -> "DITOLAK (NOMOR BELUM DISIMPAN)"
+            screeningReason == ScreeningReason.UNSAVED_SILENCED -> "DISENYAPKAN (NOMOR BELUM DISIMPAN)"
+            screeningReason == ScreeningReason.REPEAT_CALLER_BYPASS -> "PANGGILAN BERULANG DILOLOSKAN"
+            screeningReason == ScreeningReason.COURIER_BYPASS -> "KURIR / LAYANAN DILOLOSKAN"
             wasAutoBlocked -> "DIBLOKIR OTOMATIS"
             phoneTag.reputationLevel == "DANGER_SCAM" && phoneTag.moderatorConfirmedDanger -> "RISIKO DIKONFIRMASI MODERATOR"
             phoneTag.reputationLevel == "DANGER_SCAM" -> "BAHAYA SCAM"
             phoneTag.reputationLevel == "SPAM" && phoneTag.pendingDangerReview -> "DILAPORKAN, BELUM TERVERIFIKASI"
             phoneTag.reputationLevel == "SPAM" -> "PERINGATAN SPAM"
+            isCommunityClean -> "IDENTITAS KOMUNITAS"
             else -> "NOMOR DILAPORKAN"
         }
 
@@ -119,29 +127,35 @@ object CallerIdNotifier {
         val body = buildString {
             append("Nomor: ${phoneTag.phoneE164}\n")
             append("${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\n")
-            if (isVerified) {
-                append("Nomor resmi terverifikasi CallTag.")
-            } else {
-                append("Kategori: ${phoneTag.primaryCategoryLabel}\n")
-                append("Skor Bahaya: ${phoneTag.spamScore}/100 (${phoneTag.uniqueReporters} pelapor)")
+            when {
+                isVerified -> append("Nomor resmi terverifikasi CallTag.")
+                isCommunityClean -> if (phoneTag.contactTagCount > 0) {
+                    append("Tersimpan di ${phoneTag.contactTagCount} buku kontak komunitas.")
+                } else {
+                    append("Identitas komunitas CallTag (belum ada laporan gangguan).")
+                }
+                else -> {
+                    append("Kategori: ${phoneTag.primaryCategoryLabel}\n")
+                    append("Skor Bahaya: ${phoneTag.spamScore}/100 (${phoneTag.uniqueReporters} pelapor)")
+                }
             }
         }
 
         val accentColor = when {
-            isVerified -> Color.parseColor("#0F766E")
+            isVerified || isCommunityClean -> Color.parseColor("#0F766E")
             phoneTag.reputationLevel == "DANGER_SCAM" -> Color.parseColor("#C4271F")
             phoneTag.reputationLevel == "SPAM" -> Color.parseColor("#C0561B")
             else -> Color.parseColor("#9A6A0B")
         }
 
-        val summaryLine = if (isVerified) {
-            "Nomor resmi terverifikasi • ${phoneTag.phoneE164}"
-        } else {
-            "${phoneTag.primaryCategoryLabel} • Skor ${phoneTag.spamScore}/100"
+        val summaryLine = when {
+            isVerified -> "Nomor resmi terverifikasi • ${phoneTag.phoneE164}"
+            isCommunityClean -> if (phoneTag.contactTagCount > 0) "${phoneTag.contactTagCount} penyimpan komunitas • ${phoneTag.phoneE164}" else "Identitas komunitas • ${phoneTag.phoneE164}"
+            else -> "${phoneTag.primaryCategoryLabel} • Skor ${phoneTag.spamScore}/100"
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_CALLER_ALERT)
-            .setSmallIcon(if (isVerified) android.R.drawable.ic_dialog_info else android.R.drawable.stat_sys_warning)
+            .setSmallIcon(if (isVerified || isCommunityClean) android.R.drawable.ic_dialog_info else android.R.drawable.stat_sys_warning)
             .setContentTitle(title)
             .setContentText(summaryLine)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -161,7 +175,8 @@ object CallerIdNotifier {
     private fun showOverlayBanner(
         context: Context,
         phoneTag: CachedPhoneTag,
-        wasAutoBlocked: Boolean
+        wasAutoBlocked: Boolean,
+        screeningReason: ScreeningReason?
     ) {
         mainHandler.post {
             runCatching {
@@ -175,10 +190,12 @@ object CallerIdNotifier {
                 activeDismissRunnable = null
 
                 val isVerified = !phoneTag.verifiedLabel.isNullOrBlank()
+                val isCommunityClean = !isVerified && phoneTag.reputationLevel.equals("CLEAN", ignoreCase = true)
                 val bgColor = when {
-                    isVerified -> Color.parseColor("#0F766E")
+                    isVerified || isCommunityClean -> Color.parseColor("#0F766E")
                     phoneTag.reputationLevel == "DANGER_SCAM" -> Color.parseColor("#7F1D16")
                     phoneTag.reputationLevel == "SPAM" -> Color.parseColor("#7C3611")
+                    screeningReason == ScreeningReason.UNSAVED_SILENCED || screeningReason == ScreeningReason.UNSAVED_BLOCKED -> Color.parseColor("#334155")
                     else -> Color.parseColor("#6B4A08")
                 }
 
@@ -195,9 +212,14 @@ object CallerIdNotifier {
 
                 val badgeText = when {
                     isVerified -> "CALLTAG • NOMOR RESMI TERVERIFIKASI"
+                    screeningReason == ScreeningReason.UNSAVED_BLOCKED -> "ANTI ASAL NELPON • PANGGILAN DITOLAK"
+                    screeningReason == ScreeningReason.UNSAVED_SILENCED -> "ANTI ASAL NELPON • PANGGILAN DISENYAPKAN"
+                    screeningReason == ScreeningReason.REPEAT_CALLER_BYPASS -> "SMART BYPASS • PANGGILAN BERULANG"
+                    screeningReason == ScreeningReason.COURIER_BYPASS -> "SMART BYPASS • KURIR / LAYANAN"
                     wasAutoBlocked -> "CALLTAG SPAM GUARD • PANGGILAN DITOLAK OTOMATIS"
                     phoneTag.reputationLevel == "DANGER_SCAM" && phoneTag.moderatorConfirmedDanger -> "CALLTAG • RISIKO DIKONFIRMASI MODERATOR"
                     phoneTag.reputationLevel == "SPAM" && phoneTag.pendingDangerReview -> "CALLTAG • DILAPORKAN, BELUM TERVERIFIKASI"
+                    isCommunityClean -> "CALLTAG • IDENTITAS KOMUNITAS"
                     else -> "CALLTAG CALLER ID • ${phoneTag.reputationLevel}"
                 }
 
@@ -215,10 +237,14 @@ object CallerIdNotifier {
                     setTypeface(typeface, Typeface.BOLD)
                 }
 
-                val detailText = if (isVerified) {
-                    "${phoneTag.phoneE164}\n${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\nKetuk untuk menutup"
-                } else {
-                    "${phoneTag.phoneE164}\n${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\n${phoneTag.primaryCategoryLabel} (Skor: ${phoneTag.spamScore}/100)"
+                val detailText = when {
+                    isVerified -> "${phoneTag.phoneE164}\n${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\nKetuk untuk menutup"
+                    isCommunityClean -> if (phoneTag.contactTagCount > 0) {
+                        "${phoneTag.phoneE164}\nTersimpan di ${phoneTag.contactTagCount} buku kontak komunitas • Ketuk untuk menutup"
+                    } else {
+                        "${phoneTag.phoneE164}\nIdentitas komunitas CallTag • Ketuk untuk menutup"
+                    }
+                    else -> "${phoneTag.phoneE164}\n${phoneTag.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(phoneTag.phoneE164) }}\n${phoneTag.primaryCategoryLabel} (Skor: ${phoneTag.spamScore}/100)"
                 }
                 val detailView = TextView(context).apply {
                     text = detailText

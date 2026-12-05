@@ -75,6 +75,7 @@ data class LookupDataDto(
     @SerializedName("primary_category") val primaryCategory: String = "",
     @SerializedName("primary_category_label") val primaryCategoryLabel: String = "",
     @SerializedName("top_community_label") val topCommunityLabel: String = "",
+    @SerializedName("contact_tag_count") val contactTagCount: Int = 0,
     @SerializedName("tags") val tags: List<TagCountDto> = emptyList(),
     @SerializedName("category_breakdown") val categoryBreakdown: Map<String, Int> = emptyMap(),
     @SerializedName("unique_reporters") val uniqueReporters: Int = 0,
@@ -118,6 +119,7 @@ data class PhoneTagDto(
     @SerializedName("is_official_blacklisted") val isOfficialBlacklisted: Boolean = false,
     @SerializedName("is_whitelisted_verified") val isWhitelistedVerified: Boolean = false,
     @SerializedName("top_community_label") val topCommunityLabel: String = "",
+    @SerializedName("contact_tag_count") val contactTagCount: Int = 0,
     @SerializedName("tags") val tags: List<TagCountDto> = emptyList(),
     @SerializedName("unique_reporters") val uniqueReporters: Int = 0,
     @SerializedName("total_reports") val totalReports: Int = 0,
@@ -303,4 +305,51 @@ data class SyncChangesResponseDto(
     @SerializedName("next_cursor") val nextCursor: String = "",
     @SerializedName("has_more") val hasMore: Boolean = false,
     @SerializedName("synced_at") val syncedAt: String = ""
+)
+
+data class ContactSyncItemDto(
+    @SerializedName("phone") val phone: String,
+    @SerializedName("label") val label: String
+)
+
+data class ContactSyncRequestDto(
+    @SerializedName("contacts") val contacts: List<ContactSyncItemDto>,
+    @SerializedName("sync_session_id") val syncSessionId: String,
+    @SerializedName("is_final_batch") val isFinalBatch: Boolean,
+    @SerializedName("prune_removed") val pruneRemoved: Boolean
+)
+
+data class ContactSyncResponseDto(
+    @SerializedName("accepted") val accepted: Int = 0,
+    @SerializedName("skipped") val skipped: Int = 0,
+    @SerializedName("pruned") val pruned: Int = 0,
+    @SerializedName("total_contributed") val totalContributed: Int = 0,
+    @SerializedName("last_synced_at") val lastSyncedAt: String = ""
+)
+
+data class ContactSyncStatusDto(
+    @SerializedName("enabled") val enabled: Boolean = false,
+    @SerializedName("total_contributed") val totalContributed: Int = 0,
+    @SerializedName("last_synced_at") val lastSyncedAt: String? = null
+)
+
+data class ContactSyncDeleteDto(
+    @SerializedName("deleted_count") val deletedCount: Long = 0L,
+    @SerializedName("enabled") val enabled: Boolean = false
+)
+
+data class VerifiedNumberDto(
+    @SerializedName("phone_e164") val phoneE164: String = "",
+    @SerializedName("kind") val kind: String = "OFFICIAL",
+    @SerializedName("display_label") val displayLabel: String = "",
+    @SerializedName("source_url") val sourceUrl: String = "",
+    @SerializedName("verified_by") val verifiedBy: String = "",
+    @SerializedName("verified_at") val verifiedAt: String = "",
+    @SerializedName("expires_at") val expiresAt: String = "",
+    @SerializedName("status") val status: String = "ACTIVE"
+)
+
+data class VerifiedNumbersListDto(
+    @SerializedName("items") val items: List<VerifiedNumberDto> = emptyList(),
+    @SerializedName("total") val total: Int = 0
 )
