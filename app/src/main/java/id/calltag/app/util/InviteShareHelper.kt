@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 
-const val INVITE_DOWNLOAD_URL = "https://calltag.github.io/#unduh"
+const val INVITE_DOWNLOAD_URL = "https://calltag.my.id/#unduh"
 
 fun buildInviteShareText(): String =
     "Yuk pakai CallTag bareng biar nomor teman kelas & dosen langsung ketahuan pas nelpon, plus ada fitur Anti Asal Nelpon & Mode Fokus Kuliah!\n\n" +
