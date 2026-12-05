@@ -1163,9 +1163,7 @@ class CallTagRepository(
                 status = dto.status.ifBlank { "ACTIVE" }
             )
         }
-        if (entities.isNotEmpty()) {
-            verifiedNumberDao?.upsertAll(entities)
-        }
+        verifiedNumberDao?.replaceAll(entities)
         entities.size
     }
 

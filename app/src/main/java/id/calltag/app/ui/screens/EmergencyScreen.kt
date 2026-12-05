@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -314,12 +315,15 @@ fun EmergencyScreen(
                     color = colors.textSecondary,
                     fontSize = CallTagType.bodySmall
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                    listOf(
-                        "CAMPUS_FIRST" to "Semua (${verifiedDirectory.size})",
-                        "CAMPUS" to "Kampus (${verifiedDirectory.count { it.kind == "CAMPUS" }})",
-                        "OFFICIAL" to "Bank/Instansi"
-                    ).forEach { (key, label) ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                    items(
+                        listOf(
+                            "CAMPUS_FIRST" to "Semua (${verifiedDirectory.size})",
+                            "CAMPUS" to "Kampus (${verifiedDirectory.count { it.kind == "CAMPUS" }})",
+                            "OFFICIAL" to "Instansi/Publik (${verifiedDirectory.count { it.kind == "OFFICIAL" || it.kind == "PUBLIC_SERVICE" }})",
+                            "BUSINESS" to "Bank/Kurir (${verifiedDirectory.count { it.kind == "BUSINESS" }})"
+                        )
+                    ) { (key, label) ->
                         val active = verifiedFilter == key
                         OutlinedButton(
                             onClick = { verifiedFilter = key },
@@ -336,18 +340,24 @@ fun EmergencyScreen(
         val displayedVerified = when (verifiedFilter) {
             "CAMPUS" -> verifiedDirectory.filter { it.kind == "CAMPUS" }
             "OFFICIAL" -> verifiedDirectory.filter { it.kind == "OFFICIAL" || it.kind == "PUBLIC_SERVICE" }
+            "BUSINESS" -> verifiedDirectory.filter { it.kind == "BUSINESS" }
             else -> verifiedDirectory.sortedWith(compareByDescending<id.calltag.app.data.local.entity.CachedVerifiedNumber> { it.kind == "CAMPUS" }.thenBy { it.displayLabel })
         }
         if (displayedVerified.isEmpty()) {
             item {
+                val emptyText = when {
+                    verifiedDirectory.isEmpty() -> "Daftar nomor resmi sedang disinkronkan."
+                    verifiedFilter == "CAMPUS" -> "Belum ada nomor kampus yang ditambahkan admin."
+                    else -> "Belum ada entri untuk kategori ini."
+                }
                 Text(
-                    text = if (verifiedFilter == "CAMPUS") "Belum ada nomor kampus yang ditambahkan admin." else "Daftar nomor resmi sedang disinkronkan.",
+                    text = emptyText,
                     color = colors.textSecondary,
                     fontSize = CallTagType.bodySmall
                 )
             }
         } else {
-            items(displayedVerified.take(40), key = { "ver_${it.phoneE164}" }) { v ->
+            items(displayedVerified, key = { "ver_${it.phoneE164}" }) { v ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(CallTagRadius.md),
@@ -362,7 +372,14 @@ fun EmergencyScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(v.displayLabel, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = CallTagType.body)
                             Text(v.phoneE164, style = CallTagDesign.monoStyle(fontSize = 13.sp, color = colors.textSecondary, fontWeight = FontWeight.SemiBold))
-                            Text(if (v.kind == "CAMPUS") "Layanan Kampus" else "Terverifikasi (${v.kind})", color = colors.brandPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
+                            val kindLabel = when (v.kind) {
+                                "CAMPUS" -> "Layanan Kampus"
+                                "OFFICIAL" -> "Instansi Resmi"
+                                "PUBLIC_SERVICE" -> "Layanan Publik"
+                                "BUSINESS" -> "Bisnis Resmi"
+                                else -> "Terverifikasi"
+                            }
+                            Text(kindLabel, color = colors.brandPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(onClick = { dialNumber(context, v.phoneE164) }) {
                             Icon(Icons.Default.Call, contentDescription = "Telepon", modifier = Modifier.size(16.dp))
