@@ -10,6 +10,8 @@ import id.calltag.app.data.remote.dto.AuthLoginResponseDto
 import id.calltag.app.data.remote.dto.DisputeRequestDto
 import id.calltag.app.data.remote.dto.DisputeResponseDto
 import id.calltag.app.data.remote.dto.EmergencyResponseDto
+import id.calltag.app.data.remote.dto.FeedbackRequestDto
+import id.calltag.app.data.remote.dto.FeedbackResponseDto
 import id.calltag.app.data.remote.dto.LookupDataDto
 import id.calltag.app.data.remote.dto.MeResponseDto
 import id.calltag.app.data.remote.dto.OfficialChannelDto
@@ -152,4 +154,11 @@ interface ApiService {
         @Query("kind") kind: String? = null,
         @Query("q") query: String? = null
     ): ApiResponseDto<VerifiedNumbersListDto>
+
+    @POST("api/v1/feedback")
+    suspend fun submitFeedback(
+        @Header("Authorization") bearerToken: String? = null,
+        @Header("X-Device-Id") deviceId: String? = null,
+        @Body request: FeedbackRequestDto
+    ): ApiResponseDto<FeedbackResponseDto>
 }

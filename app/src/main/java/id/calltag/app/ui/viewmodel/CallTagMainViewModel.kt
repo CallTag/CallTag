@@ -14,6 +14,8 @@ import id.calltag.app.data.local.entity.PendingDisputeEntity
 import id.calltag.app.data.local.entity.PendingReportEntity
 import id.calltag.app.data.preferences.CallTagPreferences
 import id.calltag.app.data.remote.dto.DisputeResponseDto
+import id.calltag.app.data.remote.dto.FeedbackRequestDto
+import id.calltag.app.data.remote.dto.FeedbackResponseDto
 import id.calltag.app.data.remote.dto.MeResponseDto
 import id.calltag.app.data.remote.dto.OfficialChannelDto
 import id.calltag.app.data.remote.dto.ReportResponseDto
@@ -94,6 +96,9 @@ class CallTagMainViewModel(
 
     private val _contactSyncResult = MutableStateFlow<UiLoadState<ContactSyncSummary>>(UiLoadState.Idle)
     val contactSyncResult: StateFlow<UiLoadState<ContactSyncSummary>> = _contactSyncResult.asStateFlow()
+
+    private val _feedbackSubmissionState = MutableStateFlow<UiLoadState<FeedbackResponseDto>>(UiLoadState.Idle)
+    val feedbackSubmissionState: StateFlow<UiLoadState<FeedbackResponseDto>> = _feedbackSubmissionState.asStateFlow()
 
     val verifiedDirectory: StateFlow<List<CachedVerifiedNumber>> =
         repository.observeActiveVerifiedNumbers()
@@ -728,6 +733,26 @@ class CallTagMainViewModel(
                 else -> System.currentTimeMillis() + minutes * 60_000L
             }
             preferences.setFocusModeUntilEpochMs(until)
+        }
+    }
+
+    fun resetFeedbackSubmissionState() {
+        _feedbackSubmissionState.value = UiLoadState.Idle
+    }
+
+    fun submitUserFeedback(request: FeedbackRequestDto) {
+        viewModelScope.launch {
+            _feedbackSubmissionState.value = UiLoadState.Loading
+            repository.submitUserFeedback(request).fold(
+                onSuccess = { response ->
+                    _feedbackSubmissionState.value = UiLoadState.Success(response)
+                },
+                onFailure = { error ->
+                    _feedbackSubmissionState.value = UiLoadState.Error(
+                        error.message ?: "Gagal mengirim masukan. Silakan coba lagi."
+                    )
+                }
+            )
         }
     }
 

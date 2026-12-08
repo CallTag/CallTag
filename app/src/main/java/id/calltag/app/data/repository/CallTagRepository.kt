@@ -31,6 +31,8 @@ import id.calltag.app.data.remote.dto.GoogleLoginRequestDto
 import id.calltag.app.data.remote.dto.DisputeRequestDto
 import id.calltag.app.data.remote.dto.DisputeResponseDto
 import id.calltag.app.data.remote.dto.EmergencyDirectoryDto
+import id.calltag.app.data.remote.dto.FeedbackRequestDto
+import id.calltag.app.data.remote.dto.FeedbackResponseDto
 import id.calltag.app.data.remote.dto.LookupDataDto
 import id.calltag.app.data.remote.dto.MeResponseDto
 import id.calltag.app.data.remote.dto.OfficialChannelDto
@@ -1517,6 +1519,28 @@ class CallTagRepository(
                 verifiedLabel = entity.verifiedLabel.takeIf { hasCurrentVerification },
                 fetchedAtEpochMs = entity.fetchedAtEpochMs
             )
+        }
+    }
+
+    suspend fun submitUserFeedback(request: FeedbackRequestDto): Result<FeedbackResponseDto> = runCatching {
+        val token = preferences.getAccessTokenSync()
+        val bearer = if (token.isNotBlank()) "Bearer $token" else null
+        val installId = preferences.getOrCreateInstallIdSync()
+        try {
+            apiService.submitFeedback(
+                bearerToken = bearer,
+                deviceId = installId,
+                request = request
+            ).data ?: error("Respons feedback dari server kosong")
+        } catch (e: HttpException) {
+            val serverMessage = extractServerErrorMessage(e)
+            val msg = when (e.code()) {
+                429 -> serverMessage ?: "Batas pengiriman feedback harian tercapai (maksimal 5 masukan/24 jam)."
+                else -> serverMessage ?: "Gagal mengirim feedback ke server (HTTP ${e.code()})."
+            }
+            throw IllegalStateException(msg)
+        } catch (e: java.io.IOException) {
+            throw IllegalStateException("Tidak dapat terhubung ke server. Periksa koneksi internet Anda atau salin cadangan di bawah.", e)
         }
     }
 }

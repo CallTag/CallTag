@@ -353,3 +353,42 @@ data class VerifiedNumbersListDto(
     @SerializedName("items") val items: List<VerifiedNumberDto> = emptyList(),
     @SerializedName("total") val total: Int = 0
 )
+
+object FeedbackCategories {
+    const val EVALUATION = "EVALUATION"
+    const val FEATURE_REQUEST = "FEATURE_REQUEST"
+    const val UI_UX = "UI_UX"
+    const val BUG_REPORT = "BUG_REPORT"
+}
+
+object FeedbackFeatures {
+    const val CONTACT_TAGS = "CONTACT_TAGS"
+    const val ANTI_UNSAVED_CALL = "ANTI_UNSAVED_CALL"
+    const val FOCUS_MODE = "FOCUS_MODE"
+    const val PASTE_CHECK = "PASTE_CHECK"
+    const val EMERGENCY_CAMPUS = "EMERGENCY_CAMPUS"
+    const val CALLER_ID = "CALLER_ID"
+}
+
+data class FeedbackRequestDto(
+    @SerializedName("category") val category: String,
+    @SerializedName("rating") val rating: Int,
+    @SerializedName("ease_of_use_score") val easeOfUseScore: Int? = null,
+    @SerializedName("tag_usefulness_score") val tagUsefulnessScore: Int? = null,
+    @SerializedName("guard_usefulness_score") val guardUsefulnessScore: Int? = null,
+    @SerializedName("favorite_features") val favoriteFeatures: List<String> = emptyList(),
+    @SerializedName("comment") val comment: String,
+    @SerializedName("is_anonymous") val isAnonymous: Boolean = false,
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("device_model") val deviceModel: String? = null,
+    @SerializedName("android_version") val androidVersion: String? = null
+)
+
+data class FeedbackResponseDto(
+    @SerializedName("feedback_id") val feedbackId: String = "",
+    @SerializedName("status") val status: String = "NEW",
+    @SerializedName("category") val category: String = "",
+    @SerializedName("rating") val rating: Int = 0,
+    @SerializedName("author_label") val authorLabel: String = "",
+    @SerializedName("created_at") val createdAt: String = ""
+)

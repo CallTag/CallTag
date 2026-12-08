@@ -17,6 +17,8 @@ import java.util.Locale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +49,9 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingExcept
 import kotlinx.coroutines.launch
 import androidx.lifecycle.LifecycleEventObserver
 import id.calltag.app.BuildConfig
+import id.calltag.app.data.remote.dto.FeedbackCategories
+import id.calltag.app.data.remote.dto.FeedbackFeatures
+import id.calltag.app.data.remote.dto.FeedbackRequestDto
 import id.calltag.app.ui.theme.*
 import id.calltag.app.ui.viewmodel.CallTagMainViewModel
 import id.calltag.app.ui.viewmodel.UiLoadState
@@ -129,9 +134,18 @@ fun AccountSettingsScreen(
     }
     var whitelistPhone by rememberSaveable { mutableStateOf("") }
     var deleteConfirmation by rememberSaveable { mutableStateOf(false) }
-    var category by rememberSaveable { mutableStateOf("Lapor Bug") }
+    var category by rememberSaveable { mutableStateOf("Evaluasi Umum") }
+    var feedbackCategory by rememberSaveable { mutableStateOf(FeedbackCategories.EVALUATION) }
+    var feedbackRating by rememberSaveable { mutableIntStateOf(5) }
+    var easeOfUseScore by rememberSaveable { mutableIntStateOf(0) }
+    var tagUsefulnessScore by rememberSaveable { mutableIntStateOf(0) }
+    var guardUsefulnessScore by rememberSaveable { mutableIntStateOf(0) }
+    var favoriteFeatures by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var sendAnonymous by rememberSaveable { mutableStateOf(false) }
+    var includeDeviceInfo by rememberSaveable { mutableStateOf(true) }
     var description by rememberSaveable { mutableStateOf("") }
     var copied by rememberSaveable { mutableStateOf(false) }
+    val feedbackState by viewModel.feedbackSubmissionState.collectAsState()
     var role by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(false) }
@@ -234,6 +248,14 @@ fun AccountSettingsScreen(
                                 "Ajak Teman Kelas Pakai CallTag",
                                 "Bagikan link unduh ke grup WhatsApp"
                             ) { shareCallTagInvite(context) }
+                            HorizontalDivider(color = colors.borderSubtle)
+                            SettingsMenuRow(
+                                "Kirim Feedback & Evaluasi",
+                                "Beri rating & masukan untuk laporan CallTag"
+                            ) {
+                                viewModel.resetFeedbackSubmissionState()
+                                page = AccountPage.Feedback
+                            }
                             HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow(AccountPage.Help.title) { page = AccountPage.Help }
                         }
@@ -428,35 +450,237 @@ fun AccountSettingsScreen(
                     }
                 }
                 AccountPage.Feedback -> item {
-                    val feedback = FeedbackDiagnostics.create(category, description, BuildConfig.VERSION_NAME, Build.MODEL, Build.VERSION.RELEASE)
-                    AccountSection("Kategori dan deskripsi") {
-                        AccountBody("Pilih kategori dan jelaskan masalah. Versi aplikasi, model HP, serta versi Android ikut dilampirkan. Hindari menulis data pribadi atau token.")
-                        listOf("Saran Fitur", "Kritik Tampilan", "Lapor Bug").forEach { option ->
-                            OutlinedButton(onClick = { category = option; copied = false }, shape = RoundedCornerShape(CallTagRadius.md), modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (category == option) colors.brandPrimary else colors.textSecondary)) {
-                                Text(if (category == option) "✓ $option" else option)
+                    val categoryOptions = listOf(
+                        FeedbackCategories.EVALUATION to "Evaluasi Umum",
+                        FeedbackCategories.FEATURE_REQUEST to "Permintaan Fitur",
+                        FeedbackCategories.UI_UX to "Masukan UI/UX",
+                        FeedbackCategories.BUG_REPORT to "Laporan Bug"
+                    )
+                    val featureOptions = listOf(
+                        FeedbackFeatures.CONTACT_TAGS to "Tag Kontak Komunitas",
+                        FeedbackFeatures.ANTI_UNSAVED_CALL to "Anti Nomor Asing",
+                        FeedbackFeatures.FOCUS_MODE to "Mode Fokus",
+                        FeedbackFeatures.PASTE_CHECK to "Cek Clipboard",
+                        FeedbackFeatures.EMERGENCY_CAMPUS to "Darurat & Kampus",
+                        FeedbackFeatures.CALLER_ID to "Overlay Caller ID"
+                    )
+                    val diagnosticLabel = categoryOptions.firstOrNull { it.first == feedbackCategory }?.second ?: category
+                    val feedbackTemplate = FeedbackDiagnostics.create(
+                        diagnosticLabel,
+                        description,
+                        BuildConfig.VERSION_NAME,
+                        Build.MODEL,
+                        Build.VERSION.RELEASE
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.md)) {
+                        when (val st = feedbackState) {
+                            is UiLoadState.Success -> {
+                                AccountSection("Masukan Terkirim") {
+                                    Text(
+                                        "Terima kasih! Masukan Anda tersimpan di server panel admin.",
+                                        color = colors.brandPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    AccountBody("ID: ${st.data.feedbackId} · Pengirim: ${st.data.authorLabel} · Rating: ${st.data.rating}/5 ★")
+                                    AccountButton("Kirim Masukan Lain", outlined = true) {
+                                        description = ""
+                                        easeOfUseScore = 0
+                                        tagUsefulnessScore = 0
+                                        guardUsefulnessScore = 0
+                                        favoriteFeatures = emptyList()
+                                        viewModel.resetFeedbackSubmissionState()
+                                    }
+                                }
+                            }
+                            is UiLoadState.Error -> {
+                                Surface(
+                                    color = colors.dangerScam.copy(alpha = 0.1f),
+                                    shape = RoundedCornerShape(CallTagRadius.md),
+                                    border = BorderStroke(1.dp, colors.dangerScam),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        st.message,
+                                        color = colors.dangerScam,
+                                        fontSize = CallTagType.bodySmall,
+                                        modifier = Modifier.padding(CallTagSpacing.md)
+                                    )
+                                }
+                            }
+                            else -> Unit
+                        }
+
+                        AccountSection("Kuesioner Singkat & Esai (Hybrid)") {
+                            AccountBody("Bantu evaluasi CallTag melalui rating terstruktur dan pendapat singkat. Data otomatis masuk ke rekap laporan admin.")
+
+                            Text("1. Kategori masukan", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                            ) {
+                                categoryOptions.forEach { (code, label) ->
+                                    FilterChip(
+                                        selected = feedbackCategory == code,
+                                        onClick = {
+                                            feedbackCategory = code
+                                            category = label
+                                            copied = false
+                                        },
+                                        label = { Text(label, fontSize = CallTagType.bodySmall) }
+                                    )
+                                }
+                            }
+
+                            Text("2. Kepuasan keseluruhan (wajib)", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                            ) {
+                                (1..5).forEach { star ->
+                                    val selected = star <= feedbackRating
+                                    OutlinedButton(
+                                        onClick = { feedbackRating = star },
+                                        modifier = Modifier.weight(1f).heightIn(min = CallTagTouch.compact),
+                                        contentPadding = PaddingValues(0.dp),
+                                        shape = RoundedCornerShape(CallTagRadius.md),
+                                        border = BorderStroke(1.dp, if (selected) colors.brandPrimary else colors.borderSubtle),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = if (selected) colors.brandPrimary.copy(alpha = 0.12f) else colors.surfaceCard,
+                                            contentColor = if (selected) colors.brandPrimary else colors.textSecondary
+                                        )
+                                    ) {
+                                        Text(if (selected) "★$star" else "☆$star", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            Text("3. Penilaian fitur utama 1–5 (opsional)", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                            FeedbackSubScoreRow("Kemudahan pemakaian", easeOfUseScore) { tapped ->
+                                easeOfUseScore = if (easeOfUseScore == tapped) 0 else tapped
+                            }
+                            FeedbackSubScoreRow("Manfaat tag kontak teman", tagUsefulnessScore) { tapped ->
+                                tagUsefulnessScore = if (tagUsefulnessScore == tapped) 0 else tapped
+                            }
+                            FeedbackSubScoreRow("Manfaat pelindung panggilan", guardUsefulnessScore) { tapped ->
+                                guardUsefulnessScore = if (guardUsefulnessScore == tapped) 0 else tapped
+                            }
+
+                            Text("4. Fitur paling bermanfaat (pilih bebas)", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                            ) {
+                                featureOptions.forEach { (code, label) ->
+                                    val selected = favoriteFeatures.contains(code)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            favoriteFeatures = if (selected) favoriteFeatures - code else (favoriteFeatures + code).take(6)
+                                        },
+                                        label = { Text(label, fontSize = CallTagType.bodySmall) }
+                                    )
+                                }
+                            }
+
+                            Text("5. Esai / saran perbaikan (min. 5 karakter)", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                            OutlinedTextField(
+                                value = description,
+                                onValueChange = {
+                                    description = it.take(1500)
+                                    copied = false
+                                },
+                                label = { Text("Tulis pengalaman, kendala, atau ide fitur") },
+                                placeholder = { Text("Contoh: Fitur tag kontak sangat membantu saat kurir menelpon, tapi akan lebih baik jika...") },
+                                minLines = 3,
+                                shape = RoundedCornerShape(CallTagRadius.md),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "${description.trim().length} / 1500 karakter",
+                                color = if (description.trim().length in 1..4) colors.dangerScam else colors.textSecondary,
+                                fontSize = CallTagType.bodySmall
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Kirim sebagai Anonim", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (sendAnonymous) "Nama Anda disembunyikan sebagai Anonim"
+                                        else if (loggedIn) "Menampilkan nama akun: $displayName"
+                                        else "Terkirim sebagai Pengguna Tamu",
+                                        color = colors.textSecondary,
+                                        fontSize = CallTagType.bodySmall
+                                    )
+                                }
+                                Switch(checked = sendAnonymous, onCheckedChange = { sendAnonymous = it })
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Sertakan info perangkat", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "CallTag ${BuildConfig.VERSION_NAME} · ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
+                                        color = colors.textSecondary,
+                                        fontSize = CallTagType.bodySmall
+                                    )
+                                }
+                                Switch(checked = includeDeviceInfo, onCheckedChange = { includeDeviceInfo = it })
+                            }
+
+                            AccountButton(
+                                text = if (feedbackState is UiLoadState.Loading) "Mengirim ke server..." else "Kirim Feedback ke Server",
+                                enabled = description.trim().length >= 5 && feedbackState !is UiLoadState.Loading
+                            ) {
+                                viewModel.submitUserFeedback(
+                                    FeedbackRequestDto(
+                                        category = feedbackCategory,
+                                        rating = feedbackRating,
+                                        easeOfUseScore = easeOfUseScore.takeIf { it in 1..5 },
+                                        tagUsefulnessScore = tagUsefulnessScore.takeIf { it in 1..5 },
+                                        guardUsefulnessScore = guardUsefulnessScore.takeIf { it in 1..5 },
+                                        favoriteFeatures = favoriteFeatures,
+                                        comment = description.trim(),
+                                        isAnonymous = sendAnonymous,
+                                        appVersion = BuildConfig.VERSION_NAME.takeIf { includeDeviceInfo },
+                                        deviceModel = Build.MODEL.takeIf { includeDeviceInfo },
+                                        androidVersion = Build.VERSION.RELEASE.takeIf { includeDeviceInfo }
+                                    )
+                                )
                             }
                         }
-                        OutlinedTextField(value = description, onValueChange = { description = it.take(3000); copied = false }, label = { Text("Deskripsi dan langkah kejadian") }, minLines = 3, shape = RoundedCornerShape(CallTagRadius.md), modifier = Modifier.fillMaxWidth())
-                        AccountBody("CallTag ${BuildConfig.VERSION_NAME} · ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
-                        AccountButton(if (copied) "Template tersalin" else "Salin template") {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            if (clipboard != null) {
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Feedback CallTag", feedback))
-                                copied = true
-                            } else {
-                                Toast.makeText(context, "Clipboard tidak tersedia di perangkat ini.", Toast.LENGTH_SHORT).show()
+
+                        AccountSection("Cadangan Offline (Salin / Bagikan Manual)") {
+                            AccountBody("Jika sedang tidak ada internet, Anda tetap dapat menyalin template diagnostik yang aman tanpa data sensitif.")
+                            AccountButton(if (copied) "Template tersalin" else "Salin template", outlined = true) {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                if (clipboard != null) {
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Feedback CallTag", feedbackTemplate))
+                                    copied = true
+                                } else {
+                                    Toast.makeText(context, "Clipboard tidak tersedia di perangkat ini.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            AccountButton("Bagikan via Email / WhatsApp", outlined = true, enabled = description.isNotBlank()) {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "CallTag — $diagnosticLabel")
+                                    putExtra(Intent.EXTRA_TEXT, feedbackTemplate)
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(intent, "Bagikan feedback CallTag")) }
+                                    .onFailure { Toast.makeText(context, "Aplikasi berbagi tidak tersedia. Salin template untuk mengirim manual.", Toast.LENGTH_LONG).show() }
                             }
                         }
-                        AccountButton("Bagikan via Email / WhatsApp", outlined = true, enabled = description.isNotBlank()) {
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "CallTag — $category")
-                                putExtra(Intent.EXTRA_TEXT, feedback)
-                            }
-                            runCatching { context.startActivity(Intent.createChooser(intent, "Bagikan feedback CallTag")) }
-                                .onFailure { Toast.makeText(context, "Aplikasi berbagi tidak tersedia. Salin template untuk mengirim manual.", Toast.LENGTH_LONG).show() }
-                        }
-                        AccountBody("Pilih aplikasi dan penerima sendiri. Feedback belum terkirim sampai Anda mengirimkannya di aplikasi tujuan.")
                     }
                 }
             }
@@ -596,5 +820,38 @@ private fun QuotaRow(label: String, remaining: Int) {
                 color = colors.textPrimary
             )
         )
+    }
+}
+
+@Composable
+private fun FeedbackSubScoreRow(label: String, currentScore: Int, onSelect: (Int) -> Unit) {
+    val colors = CallTagDesign.colors
+    Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
+        Text(
+            text = if (currentScore > 0) "$label ($currentScore/5)" else label,
+            color = colors.textSecondary,
+            fontSize = CallTagType.bodySmall
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+        ) {
+            (1..5).forEach { score ->
+                val selected = currentScore == score
+                OutlinedButton(
+                    onClick = { onSelect(score) },
+                    modifier = Modifier.weight(1f).heightIn(min = 38.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    shape = RoundedCornerShape(CallTagRadius.sm),
+                    border = BorderStroke(1.dp, if (selected) colors.brandPrimary else colors.borderSubtle),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (selected) colors.brandPrimary.copy(alpha = 0.12f) else colors.surfaceCard,
+                        contentColor = if (selected) colors.brandPrimary else colors.textSecondary
+                    )
+                ) {
+                    Text("$score", fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }

@@ -6,6 +6,10 @@ import id.calltag.app.data.remote.dto.AuthLoginResponseDto
 import id.calltag.app.data.remote.dto.ContactSyncResponseDto
 import id.calltag.app.data.remote.dto.DisputeRequestDto
 import id.calltag.app.data.remote.dto.DisputeResponseDto
+import id.calltag.app.data.remote.dto.FeedbackCategories
+import id.calltag.app.data.remote.dto.FeedbackFeatures
+import id.calltag.app.data.remote.dto.FeedbackRequestDto
+import id.calltag.app.data.remote.dto.FeedbackResponseDto
 import id.calltag.app.data.remote.dto.LookupDataDto
 import id.calltag.app.data.remote.dto.MeResponseDto
 import id.calltag.app.data.remote.dto.PhoneReportsDataDto
@@ -304,5 +308,40 @@ class ContractParityTest {
             phoneE164 = "+6281300001111"
         )
         assertFalse(fixtureBlock)
+    }
+
+    @Test
+    fun feedbackDtosMatchOpenApiSchema() {
+        val specText = locateOpenApiFile().readText()
+        val root = JsonParser.parseString(specText).asJsonObject
+        val paths = root.getAsJsonObject("paths")
+        assertTrue(paths.has("/api/v1/feedback"))
+
+        val reqDto = FeedbackRequestDto(
+            category = FeedbackCategories.EVALUATION,
+            rating = 5,
+            easeOfUseScore = 5,
+            tagUsefulnessScore = 4,
+            guardUsefulnessScore = 5,
+            favoriteFeatures = listOf(FeedbackFeatures.CONTACT_TAGS, FeedbackFeatures.ANTI_UNSAVED_CALL),
+            comment = "Sangat berguna di kelas dan untuk skripsi.",
+            isAnonymous = true,
+            appVersion = "2.0.0",
+            deviceModel = "Pixel",
+            androidVersion = "14"
+        )
+        val jsonObj = JsonParser.parseString(gson.toJson(reqDto)).asJsonObject
+        assertEquals("EVALUATION", jsonObj.get("category").asString)
+        assertEquals(5, jsonObj.get("rating").asInt)
+        assertEquals(4, jsonObj.get("tag_usefulness_score").asInt)
+        assertTrue(jsonObj.get("is_anonymous").asBoolean)
+
+        val resp = gson.fromJson(
+            """{"feedback_id":"fb_123456","status":"NEW","category":"EVALUATION","rating":5,"author_label":"Anonim","created_at":"2026-12-08T10:00:00Z"}""",
+            FeedbackResponseDto::class.java
+        )
+        assertEquals("fb_123456", resp.feedbackId)
+        assertEquals("Anonim", resp.authorLabel)
+        assertEquals(5, resp.rating)
     }
 }
