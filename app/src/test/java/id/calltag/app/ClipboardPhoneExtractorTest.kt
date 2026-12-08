@@ -19,3 +19,4 @@ class ClipboardPhoneExtractorTest {
         assertNull(ClipboardPhoneExtractor.extractPhoneOrNull(null))
     }
 }
+

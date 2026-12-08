@@ -188,3 +188,4 @@ class CallScreeningPolicyTest {
         assertTrue(silenced.shouldRecordLog)
     }
 }
+

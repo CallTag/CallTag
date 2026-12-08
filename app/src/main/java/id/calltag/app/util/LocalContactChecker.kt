@@ -50,3 +50,4 @@ object LocalContactChecker {
         }.getOrDefault(false)
     }
 }
+

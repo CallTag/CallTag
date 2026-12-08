@@ -28,3 +28,4 @@ data class CachedVerifiedNumber(
     @ColumnInfo(name = "status")
     val status: String
 )
+

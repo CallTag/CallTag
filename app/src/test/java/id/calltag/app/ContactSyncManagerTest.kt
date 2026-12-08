@@ -45,3 +45,4 @@ class ContactSyncManagerTest {
         assertEquals(50, chunks[2].size)
     }
 }
+

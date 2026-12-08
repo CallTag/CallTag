@@ -22,3 +22,4 @@ object ClipboardPhoneExtractor {
         return normalized
     }
 }
+
