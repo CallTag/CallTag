@@ -585,22 +585,22 @@ fun AccountSettingsScreen(
                                 }
                             }
 
-                            Text("5. Esai / saran perbaikan (min. 5 karakter)", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text("5. Esai / saran perbaikan (opsional)", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
                             OutlinedTextField(
                                 value = description,
                                 onValueChange = {
                                     description = it.take(1500)
                                     copied = false
                                 },
-                                label = { Text("Tulis pengalaman, kendala, atau ide fitur") },
+                                label = { Text("Tulis pengalaman, kendala, atau ide fitur (opsional)") },
                                 placeholder = { Text("Contoh: Fitur tag kontak sangat membantu saat kurir menelpon, tapi akan lebih baik jika...") },
                                 minLines = 3,
                                 shape = RoundedCornerShape(CallTagRadius.md),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                "${description.trim().length} / 1500 karakter",
-                                color = if (description.trim().length in 1..4) colors.dangerScam else colors.textSecondary,
+                                "${description.trim().length} / 1500 karakter (opsional)",
+                                color = colors.textSecondary,
                                 fontSize = CallTagType.bodySmall
                             )
 
@@ -640,7 +640,7 @@ fun AccountSettingsScreen(
 
                             AccountButton(
                                 text = if (feedbackState is UiLoadState.Loading) "Mengirim ke server..." else "Kirim Feedback ke Server",
-                                enabled = description.trim().length >= 5 && feedbackState !is UiLoadState.Loading
+                                enabled = feedbackState !is UiLoadState.Loading
                             ) {
                                 viewModel.submitUserFeedback(
                                     FeedbackRequestDto(

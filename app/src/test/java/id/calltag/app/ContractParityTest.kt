@@ -316,6 +316,19 @@ class ContractParityTest {
         val root = JsonParser.parseString(specText).asJsonObject
         val paths = root.getAsJsonObject("paths")
         assertTrue(paths.has("/api/v1/feedback"))
+        val fbRequired = root.getAsJsonObject("components")
+            .getAsJsonObject("schemas")
+            .getAsJsonObject("FeedbackRequest")
+            .getAsJsonArray("required")
+            .map { it.asString }
+        assertFalse(fbRequired.contains("comment"))
+
+        val noCommentDto = FeedbackRequestDto(
+            category = FeedbackCategories.EVALUATION,
+            rating = 5
+        )
+        val noCommentJson = JsonParser.parseString(gson.toJson(noCommentDto)).asJsonObject
+        assertEquals("", noCommentJson.get("comment").asString)
 
         val reqDto = FeedbackRequestDto(
             category = FeedbackCategories.EVALUATION,

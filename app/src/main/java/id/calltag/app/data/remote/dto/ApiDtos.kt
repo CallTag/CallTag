@@ -377,7 +377,7 @@ data class FeedbackRequestDto(
     @SerializedName("tag_usefulness_score") val tagUsefulnessScore: Int? = null,
     @SerializedName("guard_usefulness_score") val guardUsefulnessScore: Int? = null,
     @SerializedName("favorite_features") val favoriteFeatures: List<String> = emptyList(),
-    @SerializedName("comment") val comment: String,
+    @SerializedName("comment") val comment: String = "",
     @SerializedName("is_anonymous") val isAnonymous: Boolean = false,
     @SerializedName("app_version") val appVersion: String? = null,
     @SerializedName("device_model") val deviceModel: String? = null,
