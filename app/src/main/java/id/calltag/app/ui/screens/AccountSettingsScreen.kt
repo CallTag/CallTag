@@ -185,6 +185,17 @@ fun AccountSettingsScreen(
     LaunchedEffect(page) {
         if (page == AccountPage.Permissions) viewModel.checkBackendHealth()
     }
+    LaunchedEffect(feedbackState) {
+        when (val st = feedbackState) {
+            is UiLoadState.Success -> {
+                Toast.makeText(context, "Terima kasih! Feedback berhasil terkirim.", Toast.LENGTH_SHORT).show()
+            }
+            is UiLoadState.Error -> {
+                Toast.makeText(context, st.message, Toast.LENGTH_LONG).show()
+            }
+            else -> Unit
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         refreshPermissions()
         val observer = LifecycleEventObserver { _, event ->
@@ -473,45 +484,33 @@ fun AccountSettingsScreen(
                         Build.VERSION.RELEASE
                     )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.md)) {
-                        when (val st = feedbackState) {
-                            is UiLoadState.Success -> {
-                                AccountSection("Masukan Terkirim") {
-                                    Text(
-                                        "Terima kasih! Masukan Anda tersimpan di server panel admin.",
-                                        color = colors.brandPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    AccountBody("ID: ${st.data.feedbackId} · Pengirim: ${st.data.authorLabel} · Rating: ${st.data.rating}/5 ★")
-                                    AccountButton("Kirim Masukan Lain", outlined = true) {
-                                        description = ""
-                                        easeOfUseScore = 0
-                                        tagUsefulnessScore = 0
-                                        guardUsefulnessScore = 0
-                                        favoriteFeatures = emptyList()
-                                        viewModel.resetFeedbackSubmissionState()
-                                    }
-                                }
+                    val successState = feedbackState as? UiLoadState.Success
+                    if (successState != null) {
+                        AccountSection("Masukan Terkirim") {
+                            Text(
+                                "Terima kasih! Feedback Anda berhasil tersimpan di server.",
+                                color = colors.brandPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            AccountBody(
+                                "ID: ${successState.data.feedbackId} · Pengirim: ${successState.data.authorLabel} · Rating: ${successState.data.rating}/5 ★"
+                            )
+                            AccountButton("Kembali ke Pengaturan") {
+                                viewModel.resetFeedbackSubmissionState()
+                                page = AccountPage.Overview
                             }
-                            is UiLoadState.Error -> {
-                                Surface(
-                                    color = colors.dangerScam.copy(alpha = 0.1f),
-                                    shape = RoundedCornerShape(CallTagRadius.md),
-                                    border = BorderStroke(1.dp, colors.dangerScam),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        st.message,
-                                        color = colors.dangerScam,
-                                        fontSize = CallTagType.bodySmall,
-                                        modifier = Modifier.padding(CallTagSpacing.md)
-                                    )
-                                }
+                            AccountButton("Kirim Masukan Lain", outlined = true) {
+                                description = ""
+                                easeOfUseScore = 0
+                                tagUsefulnessScore = 0
+                                guardUsefulnessScore = 0
+                                favoriteFeatures = emptyList()
+                                viewModel.resetFeedbackSubmissionState()
                             }
-                            else -> Unit
                         }
-
-                        AccountSection("Kuesioner Singkat & Esai (Hybrid)") {
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.md)) {
+                            AccountSection("Kuesioner Singkat & Esai (Hybrid)") {
                             AccountBody("Bantu evaluasi CallTag melalui rating terstruktur dan pendapat singkat. Data otomatis masuk ke rekap laporan admin.")
 
                             Text("1. Kategori masukan", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
@@ -638,6 +637,22 @@ fun AccountSettingsScreen(
                                 Switch(checked = includeDeviceInfo, onCheckedChange = { includeDeviceInfo = it })
                             }
 
+                            (feedbackState as? UiLoadState.Error)?.let { err ->
+                                Surface(
+                                    color = colors.dangerScam.copy(alpha = 0.1f),
+                                    shape = RoundedCornerShape(CallTagRadius.md),
+                                    border = BorderStroke(1.dp, colors.dangerScam),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        err.message,
+                                        color = colors.dangerScam,
+                                        fontSize = CallTagType.bodySmall,
+                                        modifier = Modifier.padding(CallTagSpacing.md)
+                                    )
+                                }
+                            }
+
                             AccountButton(
                                 text = if (feedbackState is UiLoadState.Loading) "Mengirim ke server..." else "Kirim Feedback ke Server",
                                 enabled = feedbackState !is UiLoadState.Loading
@@ -681,6 +696,7 @@ fun AccountSettingsScreen(
                                     .onFailure { Toast.makeText(context, "Aplikasi berbagi tidak tersedia. Salin template untuk mengirim manual.", Toast.LENGTH_LONG).show() }
                             }
                         }
+                    }
                     }
                 }
             }
