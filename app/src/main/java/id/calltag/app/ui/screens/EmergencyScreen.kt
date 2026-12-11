@@ -3,17 +3,18 @@ package id.calltag.app.ui.screens
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
-import android.os.CancellationSignal
-import android.content.Intent
 import android.net.Uri
+import android.os.CancellationSignal
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,13 +32,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,23 +55,32 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import id.calltag.app.data.local.entity.CachedVerifiedNumber
 import id.calltag.app.data.local.entity.EmergencyContact
 import id.calltag.app.ui.components.ScreenIntro
 import id.calltag.app.ui.theme.CallTagDesign
@@ -82,7 +96,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Layar direktori darurat: panggilan cepat nasional, filter posko daerah, dan daftar posko.
+ * Layar direktori darurat dengan 3 sub-tab (`Nasional`, `Posko Daerah`, `Resmi & Kampus`)
+ * agar pengguna langsung menjangkau layanan tanpa scroll panjang.
  *
  * Hierarki mengikuti `DESIGN.md` Bagian 4: tombol darurat nasional adalah elemen paling
  * besar di layar (minimal 64dp) karena dipakai dalam kondisi panik, sedangkan tombol posko
@@ -104,8 +119,11 @@ fun EmergencyScreen(
     val selectedProvince by viewModel.selectedProvince.collectAsState()
     val selectedCity by viewModel.selectedCity.collectAsState()
     val selectedAgencyType by viewModel.selectedAgencyType.collectAsState()
-    var verifiedFilter by remember { mutableStateOf("CAMPUS_FIRST") }
-    var verifiedQuery by remember { mutableStateOf("") }
+    var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
+    var verifiedFilter by rememberSaveable { mutableStateOf("CAMPUS_FIRST") }
+    var verifiedQuery by rememberSaveable { mutableStateOf("") }
+    var showRegionDialog by remember { mutableStateOf(false) }
+    val subTabStateHolder = rememberSaveableStateHolder()
 
     val allLocalContacts by viewModel.localEmergencyContacts.collectAsState()
     val provinceOptions = directoryOptions(allLocalContacts.map { it.province }, "Semua provinsi")
@@ -156,10 +174,164 @@ fun EmergencyScreen(
         localDirectory.sortedBy { distances[it.code] ?: Double.POSITIVE_INFINITY }
     }
 
-    LazyColumn(
+    val subTabs = listOf(
+        "Nasional",
+        "Posko Daerah",
+        "Resmi & Kampus"
+    )
+
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.backgroundPrimary),
+            .background(colors.backgroundPrimary)
+    ) {
+        // Segmented Pill Bar konsisten dengan ReportAndHubScreen.
+        Surface(
+            color = colors.surfaceCard,
+            border = BorderStroke(1.dp, colors.borderSubtle)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CallTagSpacing.md, vertical = CallTagSpacing.xs)
+                    .background(colors.surfaceSubtle, RoundedCornerShape(CallTagRadius.md))
+                    .padding(CallTagSpacing.xxs)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+            ) {
+                subTabs.forEachIndexed { index, title ->
+                    val isSelected = selectedSubTab == index
+                    val bg = if (isSelected) colors.surfaceCard else Color.Transparent
+                    val fg = if (isSelected) colors.brandPrimary else colors.textSecondary
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = CallTagTouch.action)
+                            .clip(RoundedCornerShape(CallTagRadius.md))
+                            .background(bg)
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                onClick = { selectedSubTab = index }
+                            )
+                            .padding(horizontal = CallTagSpacing.xxs, vertical = CallTagSpacing.xs),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = title,
+                            color = fg,
+                            fontSize = CallTagType.label,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        subTabStateHolder.SaveableStateProvider(selectedSubTab) {
+            when (selectedSubTab) {
+                0 -> NationalEmergencyTab(
+                    nationalNumbers = nationalNumbers,
+                    localCount = allLocalContacts.size,
+                    verifiedCount = verifiedDirectory.size,
+                    onDialNumber = { dialNumber(context, it) },
+                    onOpenLocalTab = { selectedSubTab = 1 },
+                    onOpenVerifiedTab = { selectedSubTab = 2 }
+                )
+
+                1 -> LocalEmergencyTab(
+                    orderedDirectory = orderedDirectory,
+                    distances = distances,
+                    selectedProvince = selectedProvince,
+                    selectedCity = selectedCity,
+                    selectedAgencyType = selectedAgencyType,
+                    agencyOptions = agencyOptions,
+                    nearbyLocation = nearbyLocation,
+                    locationLoading = locationLoading,
+                    locationMessage = locationMessage,
+                    onOpenRegionFilter = { showRegionDialog = true },
+                    onToggleLocation = {
+                        if (nearbyLocation != null) {
+                            nearbyLocation = null
+                            locationMessage = ""
+                        } else if (hasLocationPermission(context)) {
+                            findLocation()
+                        } else {
+                            locationPermission.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        }
+                    },
+                    onSelectAgencyType = { type ->
+                        viewModel.setEmergencyFilter(selectedProvince, selectedCity, type)
+                    },
+                    onResetFilters = {
+                        viewModel.setEmergencyFilter("", "", "")
+                    },
+                    onDialNumber = { dialNumber(context, it) },
+                    onOpenWhatsApp = { contact ->
+                        openWhatsAppEmergency(
+                            context = context,
+                            whatsappNumber = contact.whatsappNumber,
+                            template = contact.whatsappTemplate,
+                            location = nearbyLocation
+                        )
+                    },
+                    onOpenMap = { contact -> openEmergencyMap(context, contact) }
+                )
+
+                else -> VerifiedDirectoryTab(
+                    verifiedDirectory = verifiedDirectory,
+                    verifiedFilter = verifiedFilter,
+                    verifiedQuery = verifiedQuery,
+                    onFilterChange = { verifiedFilter = it },
+                    onQueryChange = { verifiedQuery = it },
+                    onDialNumber = { dialNumber(context, it) }
+                )
+            }
+        }
+    }
+
+    if (showRegionDialog) {
+        RegionFilterDialog(
+            selectedProvince = selectedProvince,
+            selectedCity = selectedCity,
+            provinceOptions = provinceOptions,
+            cityOptions = cityOptions,
+            onProvinceSelected = { province ->
+                viewModel.setEmergencyFilter(province, "", selectedAgencyType)
+            },
+            onCitySelected = { city ->
+                viewModel.setEmergencyFilter(selectedProvince, city, selectedAgencyType)
+            },
+            onResetRegion = {
+                viewModel.setEmergencyFilter("", "", selectedAgencyType)
+                showRegionDialog = false
+            },
+            onDismiss = { showRegionDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun NationalEmergencyTab(
+    nationalNumbers: List<EmergencyContact>,
+    localCount: Int,
+    verifiedCount: Int,
+    onDialNumber: (String) -> Unit,
+    onOpenLocalTab: () -> Unit,
+    onOpenVerifiedTab: () -> Unit
+) {
+    val colors = CallTagDesign.colors
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = CallTagSpacing.md,
             end = CallTagSpacing.md,
@@ -171,18 +343,17 @@ fun EmergencyScreen(
         item {
             ScreenIntro(
                 eyebrow = "Direktori darurat",
-                title = "Bantuan saat dibutuhkan.",
-                description = "Pilih layanan untuk membuka nomor di aplikasi telepon."
+                title = "Bantuan cepat nasional.",
+                description = "Ketuk layanan untuk membuka nomor di aplikasi telepon."
             )
         }
 
-        // 1. Panggilan cepat nomor darurat nasional.
         item {
             Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                 nationalNumbers.firstOrNull { it.shortCode == "112" }?.let { contact ->
                     NationalHotlineButton(
                         contact = contact,
-                        onClick = { dialNumber(context, contact.primaryPhone) },
+                        onClick = { onDialNumber(contact.primaryPhone) },
                         modifier = Modifier.fillMaxWidth(),
                         prominent = true
                     )
@@ -195,7 +366,7 @@ fun EmergencyScreen(
                         rowItems.forEach { contact ->
                             NationalHotlineButton(
                                 contact = contact,
-                                onClick = { dialNumber(context, contact.primaryPhone) },
+                                onClick = { onDialNumber(contact.primaryPhone) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -222,91 +393,364 @@ fun EmergencyScreen(
             }
         }
 
-        // 2. Filter posko daerah (Damkar, Kepolisian, IGD RS).
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+            ) {
+                QuickDirectoryShortcutCard(
+                    title = "Posko Daerah ($localCount)",
+                    subtitle = "Damkar, Polisi, IGD kota",
+                    onClick = onOpenLocalTab,
+                    modifier = Modifier.weight(1f)
+                )
+                QuickDirectoryShortcutCard(
+                    title = "Resmi & Kampus ($verifiedCount)",
+                    subtitle = "Bank, Kurir, Kampus",
+                    onClick = onOpenVerifiedTab,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickDirectoryShortcutCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = CallTagDesign.colors
+    Surface(
+        modifier = modifier
+            .heightIn(min = CallTagTouch.action)
+            .clip(RoundedCornerShape(CallTagRadius.md))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(CallTagRadius.md),
+        color = colors.surfaceCard,
+        border = BorderStroke(1.dp, colors.borderSubtle)
+    ) {
+        Column(
+            modifier = Modifier.padding(CallTagSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                color = colors.brandPrimary,
+                fontSize = CallTagType.bodySmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = colors.textSecondary,
+                fontSize = CallTagType.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocalEmergencyTab(
+    orderedDirectory: List<EmergencyContact>,
+    distances: Map<String, Double>,
+    selectedProvince: String,
+    selectedCity: String,
+    selectedAgencyType: String,
+    agencyOptions: List<Pair<String, String>>,
+    nearbyLocation: Location?,
+    locationLoading: Boolean,
+    locationMessage: String,
+    onOpenRegionFilter: () -> Unit,
+    onToggleLocation: () -> Unit,
+    onSelectAgencyType: (String) -> Unit,
+    onResetFilters: () -> Unit,
+    onDialNumber: (String) -> Unit,
+    onOpenWhatsApp: (EmergencyContact) -> Unit,
+    onOpenMap: (EmergencyContact) -> Unit
+) {
+    val colors = CallTagDesign.colors
+    val hasActiveRegion = selectedProvince.isNotBlank() || selectedCity.isNotBlank()
+    val hasAnyFilter = hasActiveRegion || selectedAgencyType.isNotBlank()
+    val regionLabel = when {
+        selectedCity.isNotBlank() -> selectedCity
+        selectedProvince.isNotBlank() -> selectedProvince
+        else -> "Semua Wilayah"
+    }
+    val locationHint = when {
+        locationMessage.isNotEmpty() -> locationMessage
+        nearbyLocation != null && distances.isEmpty() ->
+            "Posko pada filter ini belum punya koordinat. Koordinat GPS tetap dilampirkan di pesan WhatsApp."
+        nearbyLocation != null ->
+            "Diurutkan berdasarkan jarak garis lurus. Koordinat GPS otomatis dilampirkan di pesan WhatsApp."
+        else -> ""
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = CallTagSpacing.md,
+            end = CallTagSpacing.md,
+            top = CallTagSpacing.md,
+            bottom = CallTagSpacing.xxl
+        ),
+        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                 Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
                     Text(
-                        text = "Cari posko daerah",
+                        text = "Posko Daerah",
                         color = colors.textPrimary,
                         fontSize = CallTagType.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Telepon atau WhatsApp layanan di kota Anda.",
+                        text = "Telepon atau WhatsApp Damkar, Kepolisian, dan IGD di kota Anda.",
                         color = colors.textSecondary,
                         fontSize = CallTagType.bodySmall
                     )
                 }
-                DirectoryFilter("Provinsi", selectedProvince, provinceOptions) { province ->
-                    viewModel.setEmergencyFilter(province, "", selectedAgencyType)
-                }
-                DirectoryFilter("Kota/Kabupaten", selectedCity, cityOptions) { city ->
-                    viewModel.setEmergencyFilter(selectedProvince, city, selectedAgencyType)
-                }
-                DirectoryFilter("Jenis layanan", selectedAgencyType, agencyOptions) { type ->
-                    viewModel.setEmergencyFilter(selectedProvince, selectedCity, type)
-                }
-                OutlinedButton(
-                    onClick = {
-                        if (nearbyLocation != null) {
-                            nearbyLocation = null
-                        } else if (hasLocationPermission(context)) {
-                            findLocation()
-                        } else {
-                            locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                        }
-                    },
-                    enabled = !locationLoading,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action)
+
+                // Baris 1: Filter Wilayah + GPS Terdekat sejajar.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                 ) {
-                    Text(when {
-                        locationLoading -> "Mencari lokasi…"
-                        nearbyLocation != null -> "Matikan urutan jarak"
-                        else -> "Urutkan dari lokasi saya"
-                    })
+                    OutlinedButton(
+                        onClick = onOpenRegionFilter,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = CallTagTouch.action),
+                        shape = RoundedCornerShape(CallTagRadius.md),
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasActiveRegion) colors.brandPrimary else colors.borderStrong
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (hasActiveRegion) colors.brandContainer else Color.Transparent,
+                            contentColor = if (hasActiveRegion) colors.brandPrimary else colors.textPrimary
+                        )
+                    ) {
+                        Text(
+                            text = regionLabel,
+                            modifier = Modifier.weight(1f),
+                            fontSize = CallTagType.label,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(CallTagSpacing.xxs))
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    val gpsActive = nearbyLocation != null
+                    OutlinedButton(
+                        onClick = onToggleLocation,
+                        enabled = !locationLoading,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = CallTagTouch.action),
+                        shape = RoundedCornerShape(CallTagRadius.md),
+                        border = BorderStroke(
+                            1.dp,
+                            if (gpsActive) colors.brandPrimary else colors.borderStrong
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (gpsActive) colors.brandContainer else Color.Transparent,
+                            contentColor = if (gpsActive) colors.brandPrimary else colors.textPrimary
+                        )
+                    ) {
+                        Text(
+                            text = when {
+                                locationLoading -> "Mencari…"
+                                gpsActive -> "Terdekat aktif"
+                                else -> "Terdekat (GPS)"
+                            },
+                            fontSize = CallTagType.label,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                val locationHint = when {
-                    locationMessage.isNotEmpty() -> locationMessage
-                    nearbyLocation != null && distances.isEmpty() -> "Posko pada filter ini belum punya koordinat. Koordinat GPS tetap dilampirkan di pesan WhatsApp."
-                    nearbyLocation != null -> "Diurutkan berdasarkan jarak garis lurus. Koordinat GPS otomatis dilampirkan di pesan WhatsApp."
-                    else -> ""
-                }
+
                 if (locationHint.isNotEmpty()) {
-                    Text(locationHint, color = colors.textSecondary, fontSize = CallTagType.label)
+                    Text(
+                        text = locationHint,
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.label
+                    )
                 }
-                Text(
-                    text = "${localDirectory.size} posko dalam direktori",
-                    color = colors.textSecondary,
-                    fontSize = CallTagType.label
-                )
+
+                // Baris 2: Chip horizontal jenis layanan.
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                    items(agencyOptions, key = { it.first }) { (typeKey, typeLabel) ->
+                        val active = selectedAgencyType == typeKey
+                        OutlinedButton(
+                            onClick = { onSelectAgencyType(typeKey) },
+                            modifier = Modifier.heightIn(min = CallTagTouch.action),
+                            shape = RoundedCornerShape(CallTagRadius.pill),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) colors.brandPrimary else colors.borderSubtle
+                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (active) colors.brandContainer else colors.surfaceCard,
+                                contentColor = if (active) colors.brandPrimary else colors.textSecondary
+                            )
+                        ) {
+                            Text(
+                                text = typeLabel,
+                                fontSize = CallTagType.label,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${orderedDirectory.size} posko ditemukan",
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.label
+                    )
+                    if (hasAnyFilter) {
+                        TextButton(
+                            onClick = onResetFilters,
+                            contentPadding = PaddingValues(horizontal = CallTagSpacing.xs, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = "Reset filter",
+                                color = colors.brandPrimary,
+                                fontSize = CallTagType.label,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // 3. Daftar posko daerah.
-        if (localDirectory.isEmpty()) {
-            item { EmptyDirectoryCard() }
+        if (orderedDirectory.isEmpty()) {
+            item {
+                EmptyDirectoryCard(
+                    onResetFilter = if (hasAnyFilter) onResetFilters else null
+                )
+            }
         } else {
             items(orderedDirectory, key = { it.code }) { localContact ->
                 LocalEmergencyAgencyCard(
                     contact = localContact,
                     distanceKm = distances[localContact.code],
-                    onDialLocal = { dialNumber(context, localContact.primaryPhone) },
-                    onDialSecondary = { dialNumber(context, localContact.secondaryPhone) },
-                    onOpenWhatsApp = {
-                        openWhatsAppEmergency(
-                            context = context,
-                            whatsappNumber = localContact.whatsappNumber,
-                            template = localContact.whatsappTemplate,
-                            location = nearbyLocation
-                        )
-                    },
-                    onOpenMap = { openEmergencyMap(context, localContact) }
+                    onDialLocal = { onDialNumber(localContact.primaryPhone) },
+                    onDialSecondary = { onDialNumber(localContact.secondaryPhone) },
+                    onOpenWhatsApp = { onOpenWhatsApp(localContact) },
+                    onOpenMap = { onOpenMap(localContact) }
                 )
             }
         }
+    }
+}
 
-        // 4. Layanan Resmi & Kampus Terverifikasi (offline cache + backend).
+@Composable
+private fun RegionFilterDialog(
+    selectedProvince: String,
+    selectedCity: String,
+    provinceOptions: List<Pair<String, String>>,
+    cityOptions: List<Pair<String, String>>,
+    onProvinceSelected: (String) -> Unit,
+    onCitySelected: (String) -> Unit,
+    onResetRegion: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = CallTagDesign.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceCard,
+        title = {
+            Text(
+                text = "Filter Wilayah",
+                color = colors.textPrimary,
+                fontSize = CallTagType.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
+                DirectoryFilter("Provinsi", selectedProvince, provinceOptions, onProvinceSelected)
+                DirectoryFilter("Kota/Kabupaten", selectedCity, cityOptions, onCitySelected)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onResetRegion) {
+                Text("Reset", color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.brandSolid,
+                    contentColor = colors.onBrand
+                )
+            ) {
+                Text("Selesai", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun VerifiedDirectoryTab(
+    verifiedDirectory: List<CachedVerifiedNumber>,
+    verifiedFilter: String,
+    verifiedQuery: String,
+    onFilterChange: (String) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onDialNumber: (String) -> Unit
+) {
+    val colors = CallTagDesign.colors
+    val trimmedVerifiedQuery = verifiedQuery.trim()
+    val queryDigits = trimmedVerifiedQuery.filter { it.isDigit() }
+    val displayedVerified = when (verifiedFilter) {
+        "CAMPUS" -> verifiedDirectory.filter { it.kind == "CAMPUS" }
+        "OFFICIAL" -> verifiedDirectory.filter { it.kind == "OFFICIAL" || it.kind == "PUBLIC_SERVICE" }
+        "BUSINESS" -> verifiedDirectory.filter { it.kind == "BUSINESS" }
+        else -> verifiedDirectory.sortedWith(
+            compareByDescending<CachedVerifiedNumber> { it.kind == "CAMPUS" }.thenBy { it.displayLabel }
+        )
+    }.filter { item ->
+        if (trimmedVerifiedQuery.isEmpty()) true
+        else item.displayLabel.contains(trimmedVerifiedQuery, ignoreCase = true) ||
+            item.phoneE164.contains(trimmedVerifiedQuery, ignoreCase = true) ||
+            (queryDigits.isNotEmpty() && item.phoneE164.filter { it.isDigit() }.contains(queryDigits))
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = CallTagSpacing.md,
+            end = CallTagSpacing.md,
+            top = CallTagSpacing.md,
+            bottom = CallTagSpacing.xxl
+        ),
+        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+    ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                 Text(
@@ -322,7 +766,7 @@ fun EmergencyScreen(
                 )
                 OutlinedTextField(
                     value = verifiedQuery,
-                    onValueChange = { verifiedQuery = it },
+                    onValueChange = onQueryChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(CallTagRadius.md),
@@ -330,7 +774,7 @@ fun EmergencyScreen(
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textSecondary) },
                     trailingIcon = {
                         if (verifiedQuery.isNotBlank()) {
-                            IconButton(onClick = { verifiedQuery = "" }) {
+                            IconButton(onClick = { onQueryChange("") }) {
                                 Icon(Icons.Default.Close, contentDescription = "Hapus pencarian", tint = colors.textSecondary)
                             }
                         }
@@ -343,34 +787,30 @@ fun EmergencyScreen(
                             "CAMPUS" to "Kampus (${verifiedDirectory.count { it.kind == "CAMPUS" }})",
                             "OFFICIAL" to "Instansi/Publik (${verifiedDirectory.count { it.kind == "OFFICIAL" || it.kind == "PUBLIC_SERVICE" }})",
                             "BUSINESS" to "Bank/Kurir (${verifiedDirectory.count { it.kind == "BUSINESS" }})"
-                        )
+                        ),
+                        key = { it.first }
                     ) { (key, label) ->
                         val active = verifiedFilter == key
                         OutlinedButton(
-                            onClick = { verifiedFilter = key },
+                            onClick = { onFilterChange(key) },
+                            modifier = Modifier.heightIn(min = CallTagTouch.action),
+                            shape = RoundedCornerShape(CallTagRadius.pill),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) colors.brandPrimary else colors.borderSubtle
+                            ),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (active) colors.brandContainer else Color.Transparent,
+                                containerColor = if (active) colors.brandContainer else colors.surfaceCard,
                                 contentColor = if (active) colors.brandPrimary else colors.textSecondary
                             )
-                        ) { Text(label, fontSize = CallTagType.label, fontWeight = FontWeight.SemiBold) }
+                        ) {
+                            Text(label, fontSize = CallTagType.label, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
         }
 
-        val trimmedVerifiedQuery = verifiedQuery.trim()
-        val queryDigits = trimmedVerifiedQuery.filter { it.isDigit() }
-        val displayedVerified = when (verifiedFilter) {
-            "CAMPUS" -> verifiedDirectory.filter { it.kind == "CAMPUS" }
-            "OFFICIAL" -> verifiedDirectory.filter { it.kind == "OFFICIAL" || it.kind == "PUBLIC_SERVICE" }
-            "BUSINESS" -> verifiedDirectory.filter { it.kind == "BUSINESS" }
-            else -> verifiedDirectory.sortedWith(compareByDescending<id.calltag.app.data.local.entity.CachedVerifiedNumber> { it.kind == "CAMPUS" }.thenBy { it.displayLabel })
-        }.filter { item ->
-            if (trimmedVerifiedQuery.isEmpty()) true
-            else item.displayLabel.contains(trimmedVerifiedQuery, ignoreCase = true) ||
-                item.phoneE164.contains(trimmedVerifiedQuery, ignoreCase = true) ||
-                (queryDigits.isNotEmpty() && item.phoneE164.filter { it.isDigit() }.contains(queryDigits))
-        }
         if (displayedVerified.isEmpty()) {
             item {
                 val emptyText = when {
@@ -379,11 +819,19 @@ fun EmergencyScreen(
                     verifiedFilter == "CAMPUS" -> "Belum ada nomor kampus yang ditambahkan admin."
                     else -> "Belum ada entri untuk kategori ini."
                 }
-                Text(
-                    text = emptyText,
-                    color = colors.textSecondary,
-                    fontSize = CallTagType.bodySmall
-                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(CallTagRadius.md),
+                    color = colors.surfaceCard,
+                    border = BorderStroke(1.dp, colors.borderSubtle)
+                ) {
+                    Text(
+                        text = emptyText,
+                        modifier = Modifier.padding(CallTagSpacing.md),
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.bodySmall
+                    )
+                }
             }
         } else {
             items(displayedVerified, key = { "ver_${it.phoneE164}" }) { v ->
@@ -410,7 +858,10 @@ fun EmergencyScreen(
                             }
                             Text(kindLabel, color = colors.brandPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(onClick = { dialNumber(context, v.phoneE164) }) {
+                        OutlinedButton(
+                            onClick = { onDialNumber(v.phoneE164) },
+                            modifier = Modifier.heightIn(min = CallTagTouch.action)
+                        ) {
                             Icon(Icons.Default.Call, contentDescription = "Telepon", modifier = Modifier.size(16.dp))
                         }
                     }
@@ -540,6 +991,7 @@ private fun LocalEmergencyAgencyCard(
     onOpenMap: () -> Unit
 ) {
     val colors = CallTagDesign.colors
+    var detailsExpanded by rememberSaveable(contact.code) { mutableStateOf(false) }
     val agencyIsDamkar = contact.agencyType.equals("DAMKAR", ignoreCase = true)
     val (badgeColor, badgeContainer, agencyLabel) = when (contact.agencyType.uppercase()) {
         "DAMKAR" -> Triple(colors.dangerScam, colors.dangerScamContainer, "Damkar")
@@ -552,6 +1004,13 @@ private fun LocalEmergencyAgencyCard(
         .split("•", ",")
         .map { it.trim() }
         .filter { it.isNotEmpty() }
+    val hasSecondaryPhone = contact.secondaryPhone.isNotBlank()
+    val hasCoordinates = contact.latitude != null && contact.longitude != null
+    val hasExpandableDetails =
+        contact.address.isNotBlank() ||
+            capabilitiesList.isNotEmpty() ||
+            hasSecondaryPhone ||
+            hasCoordinates
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -561,8 +1020,8 @@ private fun LocalEmergencyAgencyCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
-            modifier = Modifier.padding(CallTagSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+            modifier = Modifier.padding(CallTagSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -589,70 +1048,37 @@ private fun LocalEmergencyAgencyCard(
                     text = if (contact.is24Hours) "Siaga 24 jam" else "Jam kerja",
                     color = if (contact.is24Hours) colors.cleanEmerald else colors.textSecondary,
                     fontSize = CallTagType.caption,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
+
+                if (distanceKm != null) {
+                    Text(
+                        text = String.format(Locale.forLanguageTag("id-ID"), "• %.1f km", distanceKm),
+                        color = colors.brandPrimary,
+                        fontSize = CallTagType.caption,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = contact.name,
                     color = colors.textPrimary,
                     fontSize = CallTagType.title,
                     fontWeight = FontWeight.Bold
                 )
-                if (distanceKm != null) {
-                    Text(
-                        text = String.format(Locale.forLanguageTag("id-ID"), "Sekitar %.1f km", distanceKm),
-                        color = colors.textSecondary,
-                        fontSize = CallTagType.label
-                    )
-                }
                 if (contact.primaryPhone.isNotBlank()) {
-                    val phoneSummary = if (contact.secondaryPhone.isNotBlank()) {
-                        "${contact.primaryPhone}  •  ${contact.secondaryPhone}"
-                    } else {
-                        contact.primaryPhone
-                    }
                     Text(
-                        text = phoneSummary,
+                        text = contact.primaryPhone,
                         style = CallTagDesign.monoStyle(
                             fontSize = CallTagType.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.textPrimary
                         )
                     )
-                }
-                if (contact.address.isNotBlank()) {
-                    Text(
-                        text = contact.address,
-                        color = colors.textSecondary,
-                        fontSize = CallTagType.label
-                    )
-                }
-            }
-
-            if (capabilitiesList.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    capabilitiesList.forEach { cap ->
-                        Surface(
-                            shape = RoundedCornerShape(CallTagRadius.sm),
-                            color = colors.surfaceSubtle
-                        ) {
-                            Text(
-                                text = cap,
-                                modifier = Modifier.padding(
-                                    horizontal = CallTagSpacing.xs,
-                                    vertical = 4.dp
-                                ),
-                                color = colors.textSecondary,
-                                fontSize = CallTagType.caption,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
                 }
             }
 
@@ -704,43 +1130,118 @@ private fun LocalEmergencyAgencyCard(
                 }
             }
 
-            val hasSecondaryPhone = contact.secondaryPhone.isNotBlank()
-            val hasCoordinates = contact.latitude != null && contact.longitude != null
-            if (hasSecondaryPhone || hasCoordinates) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+            if (hasExpandableDetails) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(CallTagRadius.sm))
+                        .clickable { detailsExpanded = !detailsExpanded },
+                    shape = RoundedCornerShape(CallTagRadius.sm),
+                    color = colors.surfaceSubtle
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (detailsExpanded) "Sembunyikan detail" else "Detail, alamat & peta",
+                            color = colors.textSecondary,
+                            fontSize = CallTagType.label,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Icon(
+                            imageVector = if (detailsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (detailsExpanded && hasExpandableDetails) {
+                Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                     if (hasSecondaryPhone) {
-                        OutlinedButton(
-                            onClick = onDialSecondary,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = CallTagTouch.action),
-                            shape = RoundedCornerShape(CallTagRadius.md)
-                        ) {
-                            Text(
-                                text = "Nomor cadangan",
-                                color = colors.textPrimary,
-                                fontSize = CallTagType.label,
-                                fontWeight = FontWeight.SemiBold
+                        Text(
+                            text = "Cadangan: ${contact.secondaryPhone}",
+                            style = CallTagDesign.monoStyle(
+                                fontSize = CallTagType.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textSecondary
                             )
+                        )
+                    }
+                    if (contact.address.isNotBlank()) {
+                        Text(
+                            text = contact.address,
+                            color = colors.textSecondary,
+                            fontSize = CallTagType.label
+                        )
+                    }
+                    if (capabilitiesList.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            capabilitiesList.forEach { cap ->
+                                Surface(
+                                    shape = RoundedCornerShape(CallTagRadius.sm),
+                                    color = colors.surfaceSubtle
+                                ) {
+                                    Text(
+                                        text = cap,
+                                        modifier = Modifier.padding(
+                                            horizontal = CallTagSpacing.xs,
+                                            vertical = 4.dp
+                                        ),
+                                        color = colors.textSecondary,
+                                        fontSize = CallTagType.caption,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
                         }
                     }
-                    if (hasCoordinates) {
-                        OutlinedButton(
-                            onClick = onOpenMap,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = CallTagTouch.action),
-                            shape = RoundedCornerShape(CallTagRadius.md)
+                    if (hasSecondaryPhone || hasCoordinates) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                         ) {
-                            Text(
-                                text = "Buka Peta",
-                                color = colors.brandPrimary,
-                                fontSize = CallTagType.label,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            if (hasSecondaryPhone) {
+                                OutlinedButton(
+                                    onClick = onDialSecondary,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = CallTagTouch.action),
+                                    shape = RoundedCornerShape(CallTagRadius.md)
+                                ) {
+                                    Text(
+                                        text = "Nomor cadangan",
+                                        color = colors.textPrimary,
+                                        fontSize = CallTagType.label,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            if (hasCoordinates) {
+                                OutlinedButton(
+                                    onClick = onOpenMap,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = CallTagTouch.action),
+                                    shape = RoundedCornerShape(CallTagRadius.md)
+                                ) {
+                                    Text(
+                                        text = "Buka Peta",
+                                        color = colors.brandPrimary,
+                                        fontSize = CallTagType.label,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -750,7 +1251,9 @@ private fun LocalEmergencyAgencyCard(
 }
 
 @Composable
-private fun EmptyDirectoryCard() {
+private fun EmptyDirectoryCard(
+    onResetFilter: (() -> Unit)? = null
+) {
     val colors = CallTagDesign.colors
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -760,7 +1263,7 @@ private fun EmptyDirectoryCard() {
     ) {
         Column(
             modifier = Modifier.padding(CallTagSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
         ) {
             Text(
                 text = "Posko tidak ditemukan",
@@ -769,10 +1272,24 @@ private fun EmptyDirectoryCard() {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Coba pilih Semua Kota atau Semua Posko.",
+                text = "Coba pilih Semua Wilayah atau Semua Posko.",
                 color = colors.textSecondary,
                 fontSize = CallTagType.bodySmall
             )
+            if (onResetFilter != null) {
+                OutlinedButton(
+                    onClick = onResetFilter,
+                    modifier = Modifier.heightIn(min = CallTagTouch.action),
+                    shape = RoundedCornerShape(CallTagRadius.md)
+                ) {
+                    Text(
+                        text = "Reset filter",
+                        color = colors.brandPrimary,
+                        fontSize = CallTagType.label,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }
