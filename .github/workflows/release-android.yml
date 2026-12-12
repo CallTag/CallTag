@@ -43,6 +43,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Checkout apidocs (for OpenAPI parity test)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/apidocs
+          path: apidocs
+
       - name: Calculate Next Semantic Version
         id: semver
         env:
