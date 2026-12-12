@@ -17,6 +17,15 @@ captures/
 *.jks
 *.keystore
 
+# Local private notes & secrets (never commit)
+*.b64
+*.pem
+*.key
+*.p12
+*.local.md
+*.private.md
+*secret*.md
+
 # Compiled class & package files (Keep gradle-wrapper.jar)
 *.class
 *.log
