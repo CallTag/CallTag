@@ -166,15 +166,19 @@ jobs:
             --stacktrace
 
       - name: Verify APK Signature and Generate SHA-256 Checksums
+        env:
+          RELEASE_TAG: ${{ steps.semver.outputs.tag_name }}
         run: |
           mkdir -p release-assets
-          cp app/build/outputs/apk/release/app-release.apk release-assets/
-          cp app/build/outputs/bundle/release/app-release.aab release-assets/
+          APK_NAME="CallTag-${RELEASE_TAG}.apk"
+          AAB_NAME="CallTag-${RELEASE_TAG}.aab"
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/${APK_NAME}"
+          cp app/build/outputs/bundle/release/app-release.aab "release-assets/${AAB_NAME}"
           APKSIGNER=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose release-assets/app-release.apk
+            "$APKSIGNER" verify --verbose "release-assets/${APK_NAME}"
           fi
-          (cd release-assets && sha256sum app-release.apk app-release.aab > SHA256SUMS.txt)
+          (cd release-assets && sha256sum "${APK_NAME}" "${AAB_NAME}" > SHA256SUMS.txt)
           cat release-assets/SHA256SUMS.txt
 
       - name: Push Release Tag
@@ -193,8 +197,8 @@ jobs:
           name: "CallTag Android ${{ steps.semver.outputs.tag_name }}"
           generate_release_notes: true
           files: |
-            release-assets/app-release.apk
-            release-assets/app-release.aab
+            release-assets/CallTag-${{ steps.semver.outputs.tag_name }}.apk
+            release-assets/CallTag-${{ steps.semver.outputs.tag_name }}.aab
             release-assets/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
