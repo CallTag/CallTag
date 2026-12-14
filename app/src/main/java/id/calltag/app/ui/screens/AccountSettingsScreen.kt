@@ -256,8 +256,8 @@ fun AccountSettingsScreen(
                             SettingsMenuRow("Panduan Penggunaan (Tutorial Singkat)") { showTutorialDialog = true }
                             HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow(
-                                "Ajak Teman Kelas Pakai CallTag",
-                                "Bagikan link unduh ke grup WhatsApp"
+                                "Ajak Teman & Keluarga Pakai CallTag",
+                                "Bagikan link unduh ke WhatsApp atau teman"
                             ) { shareCallTagInvite(context) }
                             HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow(
@@ -472,7 +472,7 @@ fun AccountSettingsScreen(
                         FeedbackFeatures.ANTI_UNSAVED_CALL to "Anti Nomor Asing",
                         FeedbackFeatures.FOCUS_MODE to "Mode Fokus",
                         FeedbackFeatures.PASTE_CHECK to "Cek Clipboard",
-                        FeedbackFeatures.EMERGENCY_CAMPUS to "Darurat & Kampus",
+                        FeedbackFeatures.EMERGENCY_CAMPUS to "Darurat & Nomor Resmi",
                         FeedbackFeatures.CALLER_ID to "Overlay Caller ID"
                     )
                     val diagnosticLabel = categoryOptions.firstOrNull { it.first == feedbackCategory }?.second ?: category

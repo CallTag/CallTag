@@ -96,7 +96,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Layar direktori darurat dengan 3 sub-tab (`Nasional`, `Posko Daerah`, `Resmi & Kampus`)
+ * Layar direktori darurat dengan 3 sub-tab (`Nasional`, `Posko Daerah`, `Nomor Resmi`)
  * agar pengguna langsung menjangkau layanan tanpa scroll panjang.
  *
  * Hierarki mengikuti `DESIGN.md` Bagian 4: tombol darurat nasional adalah elemen paling
@@ -177,7 +177,7 @@ fun EmergencyScreen(
     val subTabs = listOf(
         "Nasional",
         "Posko Daerah",
-        "Resmi & Kampus"
+        "Nomor Resmi"
     )
 
     Column(
@@ -405,8 +405,8 @@ private fun NationalEmergencyTab(
                     modifier = Modifier.weight(1f)
                 )
                 QuickDirectoryShortcutCard(
-                    title = "Resmi & Kampus ($verifiedCount)",
-                    subtitle = "Bank, Kurir, Kampus",
+                    title = "Nomor Resmi ($verifiedCount)",
+                    subtitle = "Bank, Instansi, Kurir",
                     onClick = onOpenVerifiedTab,
                     modifier = Modifier.weight(1f)
                 )
@@ -754,13 +754,13 @@ private fun VerifiedDirectoryTab(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                 Text(
-                    text = "Layanan Resmi & Kampus (${verifiedDirectory.size})",
+                    text = "Direktori Nomor Resmi (${verifiedDirectory.size})",
                     color = colors.textPrimary,
                     fontSize = CallTagType.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Nomor terverifikasi Bank, OJK, Ekspedisi, dan Layanan Kampus.",
+                    text = "Nomor terverifikasi Bank, OJK, Ekspedisi, Instansi Publik, dan Institusi.",
                     color = colors.textSecondary,
                     fontSize = CallTagType.bodySmall
                 )
@@ -770,7 +770,7 @@ private fun VerifiedDirectoryTab(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(CallTagRadius.md),
-                    placeholder = { Text("Cari BCA, JNE, BAAK, atau nomor…") },
+                    placeholder = { Text("Cari BCA, OJK, JNE, atau nomor…") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textSecondary) },
                     trailingIcon = {
                         if (verifiedQuery.isNotBlank()) {
@@ -784,7 +784,7 @@ private fun VerifiedDirectoryTab(
                     items(
                         listOf(
                             "CAMPUS_FIRST" to "Semua (${verifiedDirectory.size})",
-                            "CAMPUS" to "Kampus (${verifiedDirectory.count { it.kind == "CAMPUS" }})",
+                            "CAMPUS" to "Institusi (${verifiedDirectory.count { it.kind == "CAMPUS" }})",
                             "OFFICIAL" to "Instansi/Publik (${verifiedDirectory.count { it.kind == "OFFICIAL" || it.kind == "PUBLIC_SERVICE" }})",
                             "BUSINESS" to "Bank/Kurir (${verifiedDirectory.count { it.kind == "BUSINESS" }})"
                         ),
@@ -815,8 +815,8 @@ private fun VerifiedDirectoryTab(
             item {
                 val emptyText = when {
                     verifiedDirectory.isEmpty() -> "Daftar nomor resmi sedang disinkronkan."
-                    trimmedVerifiedQuery.isNotEmpty() -> "Tidak ada layanan resmi/kampus yang cocok dengan \"$trimmedVerifiedQuery\"."
-                    verifiedFilter == "CAMPUS" -> "Belum ada nomor kampus yang ditambahkan admin."
+                    trimmedVerifiedQuery.isNotEmpty() -> "Tidak ada nomor resmi yang cocok dengan \"$trimmedVerifiedQuery\"."
+                    verifiedFilter == "CAMPUS" -> "Belum ada nomor institusi yang ditambahkan admin."
                     else -> "Belum ada entri untuk kategori ini."
                 }
                 Surface(
@@ -850,7 +850,7 @@ private fun VerifiedDirectoryTab(
                             Text(v.displayLabel, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = CallTagType.body)
                             Text(v.phoneE164, style = CallTagDesign.monoStyle(fontSize = 13.sp, color = colors.textSecondary, fontWeight = FontWeight.SemiBold))
                             val kindLabel = when (v.kind) {
-                                "CAMPUS" -> "Layanan Kampus"
+                                "CAMPUS" -> "Institusi & Pendidikan"
                                 "OFFICIAL" -> "Instansi Resmi"
                                 "PUBLIC_SERVICE" -> "Layanan Publik"
                                 "BUSINESS" -> "Bisnis Resmi"

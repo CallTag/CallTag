@@ -354,11 +354,11 @@ fun HomeScreen(
         item {
             val focusActive = focusUntilMs > System.currentTimeMillis()
             val focusSummary = when {
-                !focusActive -> "Mode Fokus Kuliah: Mati · ketuk untuk menyenyapkan nomor belum disimpan saat kelas/ujian"
-                focusUntilMs == Long.MAX_VALUE -> "Mode Fokus Kuliah: AKTIF (sampai dimatikan)"
+                !focusActive -> "Mode Fokus: Mati · ketuk untuk menyenyapkan nomor belum disimpan saat sibuk/rapat"
+                focusUntilMs == Long.MAX_VALUE -> "Mode Fokus: AKTIF (sampai dimatikan)"
                 else -> {
                     val mins = ((focusUntilMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
-                    "Mode Fokus Kuliah: AKTIF ($mins menit tersisa)"
+                    "Mode Fokus: AKTIF ($mins menit tersisa)"
                 }
             }
             Surface(
@@ -513,13 +513,13 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
                     ) {
                         Text(
-                            text = "Ajak Teman Kelas",
+                            text = "Ajak Teman & Keluarga",
                             color = colors.textPrimary,
                             fontSize = CallTagType.body,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Makin banyak teman pakai CallTag, makin lengkap nama penelepon yang langsung muncul.",
+                            text = "Makin banyak orang pakai CallTag, makin lengkap nama penelepon yang langsung muncul.",
                             color = colors.textSecondary,
                             fontSize = CallTagType.bodySmall
                         )
@@ -539,7 +539,7 @@ fun HomeScreen(
         val activeNow = focusUntilMs > System.currentTimeMillis()
         AlertDialog(
             onDismissRequest = { showFocusDialog = false },
-            title = { Text("Mode Fokus Kuliah") },
+            title = { Text("Mode Fokus") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                     Text("Nomor yang belum tersimpan di kontak akan berdering senyap (darurat, nomor resmi, kurir & panggilan berulang 2x/3 menit tetap lolos).")

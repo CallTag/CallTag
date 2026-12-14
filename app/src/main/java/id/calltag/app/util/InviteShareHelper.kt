@@ -7,7 +7,7 @@ import android.widget.Toast
 const val INVITE_DOWNLOAD_URL = "https://calltag.my.id/#unduh"
 
 fun buildInviteShareText(): String =
-    "Yuk pakai CallTag bareng biar nomor teman kelas & dosen langsung ketahuan pas nelpon, plus ada fitur Anti Asal Nelpon & Mode Fokus Kuliah!\n\n" +
+    "Yuk pakai CallTag bareng biar nomor asing langsung ketahuan identitasnya saat menelepon, plus ada fitur Anti Asal Nelpon & Mode Fokus!\n\n" +
         "Gratis tanpa iklan & semua tag terbuka. Unduh APK Android di: $INVITE_DOWNLOAD_URL"
 
 fun shareCallTagInvite(context: Context) {

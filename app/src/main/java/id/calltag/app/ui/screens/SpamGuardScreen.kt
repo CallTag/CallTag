@@ -256,7 +256,7 @@ fun SpamGuardScreen(
                             HorizontalDivider(color = colors.borderSubtle)
                             val focusActive = focusUntilMs > System.currentTimeMillis()
                             Text(
-                                text = if (focusActive) "Mode Fokus Kuliah sedang AKTIF" else "Mode Fokus Kuliah cepat (senyapkan nomor asing sementara)",
+                                text = if (focusActive) "Mode Fokus sedang AKTIF" else "Mode Fokus cepat (senyapkan nomor asing sementara)",
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = CallTagType.bodySmall

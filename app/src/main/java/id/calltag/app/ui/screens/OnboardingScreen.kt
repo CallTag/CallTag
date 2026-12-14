@@ -226,7 +226,7 @@ fun OnboardingScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "CallTag membantu mahasiswa dan komunitas mengenali identitas penelepon, menyaring nomor belum disimpan, dan mengecek direktori darurat Indonesia.",
+                        text = "CallTag membantu masyarakat Indonesia mengenali identitas penelepon, menyaring nomor belum disimpan, dan mengecek direktori darurat.",
                         color = colors.textSecondary,
                         fontSize = CallTagType.body
                     )
@@ -239,13 +239,13 @@ fun OnboardingScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text("PRATINJAU CALLER ID", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("Budi TI-5A (Ketua Kelas)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Budi Santoso (Rekan Kerja)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("+6281234567890 · 8 penyimpan komunitas", style = CallTagDesign.monoStyle(fontSize = 13.sp, color = Color.White.copy(alpha = 0.9f)))
                         }
                     }
                     OnboardingBenefitCard("Semua Tag Terbuka Gratis", "Lihat seluruh variasi nama tag tanpa paywall, koin, atau iklan.")
                     OnboardingBenefitCard("Anti Asal Nelpon Cerdas", "Senyapkan/tolak nomor tak dikenal, namun tetap loloskan darurat, kurir, dan panggilan berulang 2x/3 menit.")
-                    OnboardingBenefitCard("Khusus Konteks Indonesia & Kampus", "Deteksi pinjol/APK/CS palsu, 70+ nomor resmi terverifikasi, serta kanal aduan OJK 157.")
+                    OnboardingBenefitCard("Khusus Konteks Indonesia", "Deteksi pinjol/APK/CS palsu, 70+ nomor resmi terverifikasi, serta kanal aduan OJK 157.")
 
                     Button(
                         onClick = { step = 2 },
@@ -442,8 +442,8 @@ fun OnboardingScreen(
 
                     HorizontalDivider(color = colors.borderSubtle)
                     Text("3 Cara Cepat Pakai CallTag", color = colors.textPrimary, fontWeight = FontWeight.Bold)
-                    OnboardingBenefitCard("1. Tempel Cepat dari WhatsApp", "Salin nomor dari grup kelas, buka Beranda, langsung muncul tombol Cek Sekarang.")
-                    OnboardingBenefitCard("2. Mode Fokus Kuliah 1-Tap", "Aktifkan dari Beranda untuk menyenyapkan nomor belum disimpan selama kuliah/ujian.")
+                    OnboardingBenefitCard("1. Tempel Cepat dari WhatsApp", "Salin nomor dari chat atau grup WhatsApp, buka Beranda, langsung muncul tombol Cek Sekarang.")
+                    OnboardingBenefitCard("2. Mode Fokus 1-Tap", "Aktifkan dari Beranda untuk menyenyapkan nomor belum disimpan saat rapat, kerja, atau istirahat.")
                     OnboardingBenefitCard("3. Kendalikan Privasi & Tag", "Matikan sinkronisasi kontak atau ajukan koreksi tag keliru kapan saja.")
 
                     Button(
@@ -526,7 +526,7 @@ fun QuickTutorialDialog(onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                 Text("• Tempel Cepat: Salin nomor dari WhatsApp grup, lalu ketuk chip Cek Sekarang di Beranda.")
                 Text("• Anti Asal Nelpon: Di tab Proteksi, pilih Senyapkan atau Tolak nomor belum disimpan dengan Smart Bypass (darurat, terverifikasi, kurir, panggilan berulang 2x/3 menit).")
-                Text("• Mode Fokus Kuliah: Nyalakan dari pill di Beranda selama 1–2 jam saat ujian atau kelas.")
+                Text("• Mode Fokus: Nyalakan dari pill di Beranda selama 1–2 jam saat rapat, kerja, belajar, atau istirahat.")
                 Text("• Privasi Kontak: Atur atau hapus tag kontribusi kontak kapan saja di Akun → Sinkronisasi Kontak.")
             }
         },
