@@ -116,3 +116,4 @@ class AppUpdateCheckerTest {
         assertEquals("https://github.com/CallTag/CallTag/releases/tag/v1.1.0", info!!.downloadUrl)
     }
 }
+
