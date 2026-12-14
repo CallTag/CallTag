@@ -55,6 +55,8 @@ import id.calltag.app.data.remote.dto.FeedbackRequestDto
 import id.calltag.app.ui.theme.*
 import id.calltag.app.ui.viewmodel.CallTagMainViewModel
 import id.calltag.app.ui.viewmodel.UiLoadState
+import id.calltag.app.ui.viewmodel.UpdateCheckStatus
+import id.calltag.app.util.AppUpdatePolicy
 import id.calltag.app.util.FeedbackDiagnostics
 import id.calltag.app.util.RolePermissionManager
 import id.calltag.app.util.shareCallTagInvite
@@ -146,6 +148,7 @@ fun AccountSettingsScreen(
     var description by rememberSaveable { mutableStateOf("") }
     var copied by rememberSaveable { mutableStateOf(false) }
     val feedbackState by viewModel.feedbackSubmissionState.collectAsState()
+    val updateCheckStatus by viewModel.updateCheckStatus.collectAsState()
     var role by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(false) }
@@ -266,6 +269,19 @@ fun AccountSettingsScreen(
                             ) {
                                 viewModel.resetFeedbackSubmissionState()
                                 page = AccountPage.Feedback
+                            }
+                            HorizontalDivider(color = colors.borderSubtle)
+                            val installedVersion = AppUpdatePolicy.normalizeVersion(BuildConfig.VERSION_NAME)
+                                .ifEmpty { BuildConfig.VERSION_NAME }
+                            val updateSubtitle = when (val st = updateCheckStatus) {
+                                UpdateCheckStatus.Checking -> "Memeriksa pembaruan…"
+                                is UpdateCheckStatus.Available -> "Tersedia ${st.info.tagName} · Ketuk untuk unduh"
+                                is UpdateCheckStatus.UpToDate -> "Versi v${st.currentVersion} · Sudah terbaru"
+                                is UpdateCheckStatus.Error -> st.message
+                                UpdateCheckStatus.Idle -> "Versi v$installedVersion · Ketuk untuk memeriksa"
+                            }
+                            SettingsMenuRow("Pembaruan Aplikasi", updateSubtitle) {
+                                viewModel.checkForAppUpdate(manual = true)
                             }
                             HorizontalDivider(color = colors.borderSubtle)
                             SettingsMenuRow(AccountPage.Help.title) { page = AccountPage.Help }

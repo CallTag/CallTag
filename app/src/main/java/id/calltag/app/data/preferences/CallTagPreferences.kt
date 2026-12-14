@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import id.calltag.app.util.AppUpdatePolicy
 import id.calltag.app.util.PhoneNormalizer
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
@@ -143,6 +144,8 @@ class CallTagPreferences(private val context: Context) {
         private val KEY_REPEAT_CALLER_BYPASS = booleanPreferencesKey("repeat_caller_bypass")
         private val KEY_COURIER_TAG_BYPASS = booleanPreferencesKey("courier_tag_bypass")
         private val KEY_FOCUS_MODE_UNTIL_MS = longPreferencesKey("focus_mode_until_epoch_ms")
+        private val KEY_IGNORED_UPDATE_VERSION = stringPreferencesKey("ignored_update_version")
+        private val KEY_UPDATE_SNOOZED_UNTIL_MS = longPreferencesKey("update_snoozed_until_epoch_ms")
 
         const val UNKNOWN_MODE_OFF = "OFF"
         const val UNKNOWN_MODE_SILENCE = "SILENCE_UNSAVED"
@@ -163,6 +166,8 @@ class CallTagPreferences(private val context: Context) {
     val repeatCallerBypassFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_REPEAT_CALLER_BYPASS] ?: true }
     val courierTagBypassFlow: Flow<Boolean> = context.dataStore.data.map { it[KEY_COURIER_TAG_BYPASS] ?: true }
     val focusModeUntilEpochMsFlow: Flow<Long> = context.dataStore.data.map { it[KEY_FOCUS_MODE_UNTIL_MS] ?: 0L }
+    val ignoredUpdateVersionFlow: Flow<String> = context.dataStore.data.map { it[KEY_IGNORED_UPDATE_VERSION] ?: "" }
+    val updateSnoozedUntilMsFlow: Flow<Long> = context.dataStore.data.map { it[KEY_UPDATE_SNOOZED_UNTIL_MS] ?: 0L }
 
     fun contactSyncAutoEnabledSync(): Boolean = authPrefs.getBoolean(PREF_CONTACT_SYNC_AUTO, false)
 
@@ -216,6 +221,15 @@ class CallTagPreferences(private val context: Context) {
 
     suspend fun setFocusModeUntilEpochMs(untilEpochMs: Long) {
         context.dataStore.edit { it[KEY_FOCUS_MODE_UNTIL_MS] = untilEpochMs }
+    }
+
+    suspend fun ignoreUpdateVersion(version: String) {
+        val normalized = AppUpdatePolicy.normalizeVersion(version)
+        context.dataStore.edit { it[KEY_IGNORED_UPDATE_VERSION] = normalized }
+    }
+
+    suspend fun snoozeUpdatePromptUntil(untilEpochMs: Long) {
+        context.dataStore.edit { it[KEY_UPDATE_SNOOZED_UNTIL_MS] = untilEpochMs }
     }
 
     val autoBlockScammerFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->

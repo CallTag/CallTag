@@ -1,14 +1,22 @@
 package id.calltag.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,6 +25,11 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,6 +37,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -40,9 +54,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.calltag.app.BuildConfig
 import id.calltag.app.ui.screens.AccountSettingsScreen
 import id.calltag.app.ui.screens.EmergencyScreen
 import id.calltag.app.ui.screens.HomeScreen
@@ -52,8 +69,11 @@ import id.calltag.app.ui.screens.SpamGuardScreen
 import id.calltag.app.ui.theme.CallTagDesign
 import id.calltag.app.ui.theme.CallTagRadius
 import id.calltag.app.ui.theme.CallTagSpacing
+import id.calltag.app.ui.theme.CallTagTouch
 import id.calltag.app.ui.theme.CallTagType
 import id.calltag.app.ui.viewmodel.CallTagMainViewModel
+import id.calltag.app.util.AppUpdateInfo
+import id.calltag.app.util.AppUpdatePolicy
 
 private data class MainNavTab(
     val index: Int,
@@ -79,6 +99,7 @@ fun MainScaffold(
     focusSearchToken: Int = 0
 ) {
     val colors = CallTagDesign.colors
+    val context = LocalContext.current
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var prefilledReportPhone by rememberSaveable { mutableStateOf("") }
@@ -89,6 +110,10 @@ fun MainScaffold(
     val sessionRevision by viewModel.sessionRevision.collectAsState()
     val sessionKey = remember(sessionRevision) { viewModel.uiSessionKey() }
     var directDisputePhone by rememberSaveable(sessionKey) { mutableStateOf<String?>(null) }
+    val pendingUpdate by viewModel.pendingUpdateDialog.collectAsState()
+    LaunchedEffect(viewModel) {
+        viewModel.checkForAppUpdate(manual = false)
+    }
     LaunchedEffect(sessionKey) {
         prefilledReportPhone = ""
         prefilledReportInfoTag = false
@@ -242,4 +267,135 @@ fun MainScaffold(
             }
         }
     }
+
+    pendingUpdate?.let { updateInfo ->
+        AppUpdateDialog(
+            info = updateInfo,
+            onLater = { dontRemindAgain ->
+                viewModel.dismissUpdateDialog(dontRemindAgain)
+            },
+            onDownload = { dontRemindAgain ->
+                viewModel.dismissUpdateDialog(dontRemindAgain)
+                val safeUrl = if (AppUpdatePolicy.isTrustedDownloadUrl(updateInfo.downloadUrl)) {
+                    updateInfo.downloadUrl
+                } else {
+                    AppUpdatePolicy.FALLBACK_DOWNLOAD_URL
+                }
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                    )
+                }.onFailure {
+                    Toast.makeText(
+                        context,
+                        "Tidak dapat membuka browser. Unduh pembaruan di calltag.my.id.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    info: AppUpdateInfo,
+    onLater: (dontRemindAgain: Boolean) -> Unit,
+    onDownload: (dontRemindAgain: Boolean) -> Unit
+) {
+    val colors = CallTagDesign.colors
+    var dontRemindAgain by rememberSaveable(info.latestVersion) { mutableStateOf(false) }
+    val installedVersion = AppUpdatePolicy.normalizeVersion(BuildConfig.VERSION_NAME).ifEmpty { BuildConfig.VERSION_NAME }
+    val sizeLabel = AppUpdatePolicy.formatApkSizeMb(info.apkSizeBytes)
+    val versionLine = if (sizeLabel.isNotEmpty()) {
+        "v$installedVersion → ${info.tagName} · $sizeLabel"
+    } else {
+        "v$installedVersion → ${info.tagName}"
+    }
+
+    AlertDialog(
+        onDismissRequest = { onLater(dontRemindAgain) },
+        containerColor = colors.surfaceCard,
+        title = {
+            Text(
+                text = "Pembaruan Tersedia (${info.tagName})",
+                color = colors.textPrimary,
+                fontSize = CallTagType.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
+                Text(
+                    text = versionLine,
+                    style = CallTagDesign.monoStyle(
+                        fontSize = CallTagType.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.brandPrimary
+                    )
+                )
+                Text(
+                    text = "Versi baru CallTag sudah tersedia. Unduh APK terbaru untuk langsung memperbarui aplikasi tanpa menghapus data.",
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.bodySmall
+                )
+                if (info.releaseNotes.isNotBlank()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(CallTagRadius.md),
+                        color = colors.surfaceSubtle,
+                        border = BorderStroke(1.dp, colors.borderSubtle)
+                    ) {
+                        Text(
+                            text = info.releaseNotes,
+                            modifier = Modifier.padding(CallTagSpacing.sm),
+                            color = colors.textPrimary,
+                            fontSize = CallTagType.label
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(CallTagRadius.sm))
+                        .clickable(role = Role.Checkbox) { dontRemindAgain = !dontRemindAgain }
+                        .padding(vertical = CallTagSpacing.xxs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = dontRemindAgain,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(checkedColor = colors.brandPrimary)
+                    )
+                    Spacer(modifier = Modifier.width(CallTagSpacing.xs))
+                    Text(
+                        text = "Jangan ingatkan lagi untuk versi ini",
+                        color = colors.textPrimary,
+                        fontSize = CallTagType.bodySmall
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onLater(dontRemindAgain) }) {
+                Text("Nanti", color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onDownload(dontRemindAgain) },
+                modifier = Modifier.heightIn(min = CallTagTouch.action),
+                shape = RoundedCornerShape(CallTagRadius.md),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.brandSolid,
+                    contentColor = colors.onBrand
+                )
+            ) {
+                Text("Unduh Update", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }

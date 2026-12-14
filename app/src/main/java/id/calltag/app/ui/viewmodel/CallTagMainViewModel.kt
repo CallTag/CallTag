@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import id.calltag.app.BuildConfig
 import id.calltag.app.data.local.OfflineSeedData
 import id.calltag.app.data.local.entity.CachedPhoneTag
 import id.calltag.app.data.local.entity.CachedVerifiedNumber
@@ -27,6 +28,9 @@ import id.calltag.app.data.repository.ContactSyncSummary
 import id.calltag.app.data.repository.FullPhoneLookupResult
 import id.calltag.app.data.repository.LookupAvailability
 import id.calltag.app.data.repository.OfflineCacheStats
+import id.calltag.app.util.AppUpdateChecker
+import id.calltag.app.util.AppUpdateInfo
+import id.calltag.app.util.AppUpdatePolicy
 import id.calltag.app.util.PhoneNormalizer
 import id.calltag.app.util.ReportEvidenceImage
 import id.calltag.app.util.ReportEvidenceImageException
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +56,14 @@ sealed interface UiLoadState<out T> {
     data object Loading : UiLoadState<Nothing>
     data class Success<T>(val data: T) : UiLoadState<T>
     data class Error(val message: String) : UiLoadState<Nothing>
+}
+
+sealed interface UpdateCheckStatus {
+    data object Idle : UpdateCheckStatus
+    data object Checking : UpdateCheckStatus
+    data class Available(val info: AppUpdateInfo) : UpdateCheckStatus
+    data class UpToDate(val currentVersion: String) : UpdateCheckStatus
+    data class Error(val message: String) : UpdateCheckStatus
 }
 
 internal data class ReportEvidenceDraft(
@@ -99,6 +112,14 @@ class CallTagMainViewModel(
 
     private val _feedbackSubmissionState = MutableStateFlow<UiLoadState<FeedbackResponseDto>>(UiLoadState.Idle)
     val feedbackSubmissionState: StateFlow<UiLoadState<FeedbackResponseDto>> = _feedbackSubmissionState.asStateFlow()
+
+    private val _updateCheckStatus = MutableStateFlow<UpdateCheckStatus>(UpdateCheckStatus.Idle)
+    val updateCheckStatus: StateFlow<UpdateCheckStatus> = _updateCheckStatus.asStateFlow()
+
+    private val _pendingUpdateDialog = MutableStateFlow<AppUpdateInfo?>(null)
+    val pendingUpdateDialog: StateFlow<AppUpdateInfo?> = _pendingUpdateDialog.asStateFlow()
+
+    private var hasRunStartupUpdateCheck = false
 
     val verifiedDirectory: StateFlow<List<CachedVerifiedNumber>> =
         repository.observeActiveVerifiedNumbers()
@@ -760,6 +781,67 @@ class CallTagMainViewModel(
         viewModelScope.launch {
             _officialChannels.value = repository.getOfficialChannels()
             repository.refreshVerifiedNumbersCache()
+        }
+    }
+
+    fun checkForAppUpdate(manual: Boolean = false) {
+        if (!manual && hasRunStartupUpdateCheck) return
+        if (!manual) {
+            hasRunStartupUpdateCheck = true
+        } else {
+            _updateCheckStatus.value = UpdateCheckStatus.Checking
+        }
+
+        viewModelScope.launch {
+            val currentVersion = BuildConfig.VERSION_NAME
+            AppUpdateChecker.fetchLatestUpdate(currentVersion).fold(
+                onSuccess = { info ->
+                    if (info == null) {
+                        _updateCheckStatus.value = UpdateCheckStatus.UpToDate(
+                            AppUpdatePolicy.normalizeVersion(currentVersion).ifEmpty { currentVersion }
+                        )
+                    } else {
+                        _updateCheckStatus.value = UpdateCheckStatus.Available(info)
+                        if (manual) {
+                            _pendingUpdateDialog.value = info
+                        } else {
+                            val ignored = preferences.ignoredUpdateVersionFlow.first()
+                            val snoozedUntil = preferences.updateSnoozedUntilMsFlow.first()
+                            if (AppUpdatePolicy.shouldShowAutoPrompt(
+                                    latestVersion = info.latestVersion,
+                                    currentVersion = currentVersion,
+                                    ignoredVersion = ignored,
+                                    snoozedUntilMs = snoozedUntil,
+                                    nowMs = System.currentTimeMillis()
+                                )
+                            ) {
+                                _pendingUpdateDialog.value = info
+                            }
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    if (manual) {
+                        _updateCheckStatus.value = UpdateCheckStatus.Error(
+                            error.message ?: "Gagal memeriksa pembaruan. Pastikan koneksi internet aktif."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun dismissUpdateDialog(dontRemindForThisVersion: Boolean) {
+        val current = _pendingUpdateDialog.value
+        _pendingUpdateDialog.value = null
+        viewModelScope.launch {
+            if (dontRemindForThisVersion && current != null) {
+                preferences.ignoreUpdateVersion(current.latestVersion)
+            } else {
+                preferences.snoozeUpdatePromptUntil(
+                    System.currentTimeMillis() + AppUpdatePolicy.REMIND_LATER_COOLDOWN_MS
+                )
+            }
         }
     }
 
