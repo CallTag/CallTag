@@ -34,10 +34,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -53,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +85,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import id.calltag.app.data.local.entity.CachedVerifiedNumber
 import id.calltag.app.data.local.entity.EmergencyContact
-import id.calltag.app.ui.components.ScreenIntro
+import id.calltag.app.ui.components.CallTagIcons
+import id.calltag.app.ui.components.HeroBannerSurface
+import id.calltag.app.ui.components.StatusPill
+import id.calltag.app.ui.components.TonalIconBox
 import id.calltag.app.ui.theme.CallTagDesign
 import id.calltag.app.ui.theme.CallTagRadius
 import id.calltag.app.ui.theme.CallTagSpacing
@@ -185,16 +191,15 @@ fun EmergencyScreen(
             .fillMaxSize()
             .background(colors.backgroundPrimary)
     ) {
-        // Segmented Pill Bar konsisten dengan ReportAndHubScreen.
+        // Segmented Pill Bar modern dengan pil putih tegas di atas track halus.
         Surface(
-            color = colors.surfaceCard,
-            border = BorderStroke(1.dp, colors.borderSubtle)
+            color = colors.backgroundPrimary
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = CallTagSpacing.md, vertical = CallTagSpacing.xs)
-                    .background(colors.surfaceSubtle, RoundedCornerShape(CallTagRadius.md))
+                    .background(colors.surfaceSubtle, RoundedCornerShape(CallTagRadius.pill))
                     .padding(CallTagSpacing.xxs)
                     .selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
@@ -202,20 +207,20 @@ fun EmergencyScreen(
                 subTabs.forEachIndexed { index, title ->
                     val isSelected = selectedSubTab == index
                     val bg = if (isSelected) colors.surfaceCard else Color.Transparent
-                    val fg = if (isSelected) colors.brandPrimary else colors.textSecondary
+                    val fg = if (isSelected) colors.textPrimary else colors.textSecondary
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = CallTagTouch.action)
-                            .clip(RoundedCornerShape(CallTagRadius.md))
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(CallTagRadius.pill))
                             .background(bg)
                             .selectable(
                                 selected = isSelected,
                                 role = Role.Tab,
                                 onClick = { selectedSubTab = index }
                             )
-                            .padding(horizontal = CallTagSpacing.xxs, vertical = CallTagSpacing.xs),
+                            .padding(horizontal = CallTagSpacing.xs, vertical = CallTagSpacing.xs),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -341,27 +346,41 @@ private fun NationalEmergencyTab(
         verticalArrangement = Arrangement.spacedBy(CallTagSpacing.md)
     ) {
         item {
-            ScreenIntro(
-                eyebrow = "Direktori darurat",
-                title = "Bantuan cepat nasional.",
-                description = "Ketuk layanan untuk membuka nomor di aplikasi telepon."
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
+                Text(
+                    text = "DIREKTORI DARURAT",
+                    color = colors.dangerScam,
+                    fontSize = CallTagType.caption,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Text(
+                    text = "Bantuan cepat nasional.",
+                    color = colors.textPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.5).sp
+                )
+                Text(
+                    text = "Ketuk layanan untuk membuka nomor di aplikasi telepon.",
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.bodySmall
+                )
+            }
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
                 nationalNumbers.firstOrNull { it.shortCode == "112" }?.let { contact ->
-                    NationalHotlineButton(
+                    NationalHotlineHeroCard(
                         contact = contact,
-                        onClick = { onDialNumber(contact.primaryPhone) },
-                        modifier = Modifier.fillMaxWidth(),
-                        prominent = true
+                        onClick = { onDialNumber(contact.primaryPhone) }
                     )
                 }
                 nationalNumbers.filterNot { it.shortCode == "112" }.chunked(2).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
                     ) {
                         rowItems.forEach { contact ->
                             NationalHotlineButton(
@@ -373,21 +392,13 @@ private fun NationalEmergencyTab(
                         if (rowItems.size == 1) Box(modifier = Modifier.weight(1f))
                     }
                 }
-                // Lencana status offline — direktori tetap bisa dibaca tanpa internet.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = colors.brandPrimary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
+                // Lencana status offline terpusat.
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    StatusPill(
                         text = "Direktori tersedia offline",
-                        color = colors.textSecondary,
-                        fontSize = CallTagType.label
+                        fg = colors.brandPrimary,
+                        bg = colors.brandContainer,
+                        icon = CallTagIcons.Check
                     )
                 }
             }
@@ -396,15 +407,17 @@ private fun NationalEmergencyTab(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
             ) {
                 QuickDirectoryShortcutCard(
+                    icon = CallTagIcons.MapPin,
                     title = "Posko Daerah ($localCount)",
                     subtitle = "Damkar, Polisi, IGD kota",
                     onClick = onOpenLocalTab,
                     modifier = Modifier.weight(1f)
                 )
                 QuickDirectoryShortcutCard(
+                    icon = CallTagIcons.ShieldCheck,
                     title = "Nomor Resmi ($verifiedCount)",
                     subtitle = "Bank, Instansi, Kurir",
                     onClick = onOpenVerifiedTab,
@@ -417,6 +430,7 @@ private fun NationalEmergencyTab(
 
 @Composable
 private fun QuickDirectoryShortcutCard(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -424,33 +438,52 @@ private fun QuickDirectoryShortcutCard(
 ) {
     val colors = CallTagDesign.colors
     Surface(
-        modifier = modifier
-            .heightIn(min = CallTagTouch.action)
-            .clip(RoundedCornerShape(CallTagRadius.md))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(CallTagRadius.md),
+        onClick = onClick,
+        modifier = modifier.heightIn(min = CallTagTouch.action),
+        shape = RoundedCornerShape(CallTagRadius.lg),
         color = colors.surfaceCard,
         border = BorderStroke(1.dp, colors.borderSubtle)
     ) {
         Column(
             modifier = Modifier.padding(CallTagSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
         ) {
-            Text(
-                text = title,
-                color = colors.brandPrimary,
-                fontSize = CallTagType.bodySmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                color = colors.textSecondary,
-                fontSize = CallTagType.caption,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TonalIconBox(
+                    icon = icon,
+                    tint = colors.brandPrimary,
+                    containerColor = colors.brandContainer,
+                    size = 36.dp,
+                    iconSize = 18.dp
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    color = colors.textPrimary,
+                    fontSize = CallTagType.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -526,17 +559,24 @@ private fun LocalEmergencyTab(
                         onClick = onOpenRegionFilter,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = CallTagTouch.action),
-                        shape = RoundedCornerShape(CallTagRadius.md),
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(CallTagRadius.pill),
+                        contentPadding = PaddingValues(horizontal = CallTagSpacing.sm),
                         border = BorderStroke(
                             1.dp,
                             if (hasActiveRegion) colors.brandPrimary else colors.borderStrong
                         ),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (hasActiveRegion) colors.brandContainer else Color.Transparent,
+                            containerColor = if (hasActiveRegion) colors.brandContainer else colors.surfaceCard,
                             contentColor = if (hasActiveRegion) colors.brandPrimary else colors.textPrimary
                         )
                     ) {
+                        Icon(
+                            imageVector = CallTagIcons.MapPin,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
                         Text(
                             text = regionLabel,
                             modifier = Modifier.weight(1f),
@@ -545,11 +585,10 @@ private fun LocalEmergencyTab(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.width(CallTagSpacing.xxs))
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
 
@@ -559,17 +598,24 @@ private fun LocalEmergencyTab(
                         enabled = !locationLoading,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = CallTagTouch.action),
-                        shape = RoundedCornerShape(CallTagRadius.md),
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(CallTagRadius.pill),
+                        contentPadding = PaddingValues(horizontal = CallTagSpacing.sm),
                         border = BorderStroke(
                             1.dp,
-                            if (gpsActive) colors.brandPrimary else colors.borderStrong
+                            if (gpsActive) colors.brandPrimary else colors.brandPrimary.copy(alpha = 0.5f)
                         ),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (gpsActive) colors.brandContainer else Color.Transparent,
-                            contentColor = if (gpsActive) colors.brandPrimary else colors.textPrimary
+                            containerColor = if (gpsActive) colors.brandContainer else colors.surfaceCard,
+                            contentColor = colors.brandPrimary
                         )
                     ) {
+                        Icon(
+                            imageVector = CallTagIcons.Crosshair,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
                         Text(
                             text = when {
                                 locationLoading -> "Mencari…"
@@ -577,7 +623,7 @@ private fun LocalEmergencyTab(
                                 else -> "Terdekat (GPS)"
                             },
                             fontSize = CallTagType.label,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -592,23 +638,39 @@ private fun LocalEmergencyTab(
                     )
                 }
 
-                // Baris 2: Chip horizontal jenis layanan.
+                // Baris 2: Chip horizontal jenis layanan berikon.
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                     items(agencyOptions, key = { it.first }) { (typeKey, typeLabel) ->
                         val active = selectedAgencyType == typeKey
+                        val chipIcon = when (typeKey.uppercase()) {
+                            "DAMKAR" -> CallTagIcons.Flame
+                            "POLISI" -> CallTagIcons.Shield
+                            "AMBULANS_RS" -> CallTagIcons.MedicalCross
+                            "SAR" -> CallTagIcons.Lifebuoy
+                            "PLN" -> CallTagIcons.Zap
+                            "JASA_MARGA" -> CallTagIcons.Road
+                            else -> CallTagIcons.Siren
+                        }
                         OutlinedButton(
                             onClick = { onSelectAgencyType(typeKey) },
-                            modifier = Modifier.heightIn(min = CallTagTouch.action),
+                            modifier = Modifier.heightIn(min = 42.dp),
                             shape = RoundedCornerShape(CallTagRadius.pill),
+                            contentPadding = PaddingValues(horizontal = CallTagSpacing.sm, vertical = 6.dp),
                             border = BorderStroke(
                                 1.dp,
-                                if (active) colors.brandPrimary else colors.borderSubtle
+                                if (active) colors.brandSolid else colors.borderSubtle
                             ),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (active) colors.brandContainer else colors.surfaceCard,
-                                contentColor = if (active) colors.brandPrimary else colors.textSecondary
+                                containerColor = if (active) colors.brandSolid else colors.surfaceCard,
+                                contentColor = if (active) colors.onBrand else colors.textPrimary
                             )
                         ) {
+                            Icon(
+                                imageVector = chipIcon,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = typeLabel,
                                 fontSize = CallTagType.label,
@@ -769,8 +831,8 @@ private fun VerifiedDirectoryTab(
                     onValueChange = onQueryChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = RoundedCornerShape(CallTagRadius.md),
-                    placeholder = { Text("Cari BCA, OJK, JNE, atau nomor…") },
+                    shape = RoundedCornerShape(CallTagRadius.pill),
+                    placeholder = { Text("Cari BCA, OJK, JNE, atau nomor…", fontSize = CallTagType.bodySmall) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.textSecondary) },
                     trailingIcon = {
                         if (verifiedQuery.isNotBlank()) {
@@ -778,7 +840,13 @@ private fun VerifiedDirectoryTab(
                                 Icon(Icons.Default.Close, contentDescription = "Hapus pencarian", tint = colors.textSecondary)
                             }
                         }
-                    }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceCard,
+                        unfocusedContainerColor = colors.surfaceCard,
+                        focusedBorderColor = colors.brandPrimary,
+                        unfocusedBorderColor = colors.borderSubtle
+                    )
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
                     items(
@@ -793,18 +861,19 @@ private fun VerifiedDirectoryTab(
                         val active = verifiedFilter == key
                         OutlinedButton(
                             onClick = { onFilterChange(key) },
-                            modifier = Modifier.heightIn(min = CallTagTouch.action),
+                            modifier = Modifier.heightIn(min = 42.dp),
                             shape = RoundedCornerShape(CallTagRadius.pill),
+                            contentPadding = PaddingValues(horizontal = CallTagSpacing.sm, vertical = 6.dp),
                             border = BorderStroke(
                                 1.dp,
-                                if (active) colors.brandPrimary else colors.borderSubtle
+                                if (active) colors.brandSolid else colors.borderSubtle
                             ),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (active) colors.brandContainer else colors.surfaceCard,
-                                contentColor = if (active) colors.brandPrimary else colors.textSecondary
+                                containerColor = if (active) colors.brandSolid else colors.surfaceCard,
+                                contentColor = if (active) colors.onBrand else colors.textPrimary
                             )
                         ) {
-                            Text(label, fontSize = CallTagType.label, fontWeight = FontWeight.SemiBold)
+                            Text(label, fontSize = CallTagType.label, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
                         }
                     }
                 }
@@ -837,7 +906,7 @@ private fun VerifiedDirectoryTab(
             items(displayedVerified, key = { "ver_${it.phoneE164}" }) { v ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(CallTagRadius.md),
+                    shape = RoundedCornerShape(CallTagRadius.lg),
                     color = colors.surfaceCard,
                     border = BorderStroke(1.dp, colors.borderSubtle)
                 ) {
@@ -846,9 +915,16 @@ private fun VerifiedDirectoryTab(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TonalIconBox(
+                            icon = CallTagIcons.ShieldCheck,
+                            tint = colors.brandPrimary,
+                            containerColor = colors.brandContainer,
+                            size = 42.dp,
+                            iconSize = 20.dp
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(v.displayLabel, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = CallTagType.body)
-                            Text(v.phoneE164, style = CallTagDesign.monoStyle(fontSize = 13.sp, color = colors.textSecondary, fontWeight = FontWeight.SemiBold))
+                            Text(v.phoneE164, style = CallTagDesign.monoStyle(fontSize = 14.sp, color = colors.textPrimary, fontWeight = FontWeight.SemiBold))
                             val kindLabel = when (v.kind) {
                                 "CAMPUS" -> "Institusi & Pendidikan"
                                 "OFFICIAL" -> "Instansi Resmi"
@@ -856,13 +932,26 @@ private fun VerifiedDirectoryTab(
                                 "BUSINESS" -> "Bisnis Resmi"
                                 else -> "Terverifikasi"
                             }
-                            Text(kindLabel, color = colors.brandPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
+                            StatusPill(
+                                text = kindLabel,
+                                fg = colors.brandPrimary,
+                                bg = colors.brandContainer
+                            )
                         }
-                        OutlinedButton(
+                        Surface(
                             onClick = { onDialNumber(v.phoneE164) },
-                            modifier = Modifier.heightIn(min = CallTagTouch.action)
+                            shape = CircleShape,
+                            color = colors.brandContainer,
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(Icons.Default.Call, contentDescription = "Telepon", modifier = Modifier.size(16.dp))
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Call,
+                                    contentDescription = "Telepon ${v.displayLabel}",
+                                    tint = colors.brandPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -872,22 +961,104 @@ private fun VerifiedDirectoryTab(
 }
 
 /**
- * Tombol nomor darurat nasional. Tinggi minimal 64dp sesuai `DESIGN.md` Bagian 4
- * agar mudah ditekan ibu jari dalam kondisi panik. Nomor tampil monospace besar.
+ * Hero card 112 (Darurat Terpadu) penuh dengan tombol panggil bulat putih.
+ */
+@Composable
+private fun NationalHotlineHeroCard(
+    contact: EmergencyContact,
+    onClick: () -> Unit
+) {
+    val colors = CallTagDesign.colors
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 76.dp),
+        shape = RoundedCornerShape(CallTagRadius.xl),
+        color = colors.dangerSolid
+    ) {
+        HeroBannerSurface(
+            containerColor = colors.dangerSolid,
+            padding = CallTagSpacing.md
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.md)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = CallTagIcons.Siren,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = contact.shortCode,
+                        style = CallTagDesign.monoStyle(
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                    )
+                    Text(
+                        text = "Darurat Terpadu",
+                        color = Color.White.copy(alpha = 0.94f),
+                        fontSize = CallTagType.body,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Call,
+                        contentDescription = "Telepon 112",
+                        tint = colors.dangerSolid,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tombol nomor darurat nasional berikon khas dalam grid 2 kolom.
  */
 @Composable
 private fun NationalHotlineButton(
     contact: EmergencyContact,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    prominent: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val colors = CallTagDesign.colors
     val isUrgentRed = contact.shortCode in listOf("112", "113", "119")
-    // Latar tombol memakai token *Solid, bukan warna teks semantik: warna teks
-    // dibuat terang di mode gelap agar terbaca, sehingga tidak layak jadi latar.
     val bgColor = if (isUrgentRed) colors.dangerSolid else colors.surfaceCard
     val fgColor = if (isUrgentRed) Color.White else colors.textPrimary
+    val iconTint = if (isUrgentRed) Color.White else colors.brandPrimary
+    val iconContainer = if (isUrgentRed) Color.Black.copy(alpha = 0.18f) else colors.brandContainer
+    val serviceIcon = when (contact.shortCode) {
+        "110" -> CallTagIcons.Shield
+        "113" -> CallTagIcons.Flame
+        "115" -> CallTagIcons.Lifebuoy
+        "119" -> CallTagIcons.MedicalCross
+        "123" -> CallTagIcons.Zap
+        "14080" -> CallTagIcons.Road
+        else -> CallTagIcons.Siren
+    }
     val shortTitle = when (contact.shortCode) {
         "112" -> "Darurat Terpadu"
         "110" -> "Kepolisian"
@@ -899,47 +1070,46 @@ private fun NationalHotlineButton(
         else -> contact.name.substringBefore("(").trim()
     }
 
-    Button(
+    Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = CallTagTouch.emergency),
-        shape = RoundedCornerShape(CallTagRadius.md),
-        border = if (isUrgentRed) null else BorderStroke(1.dp, colors.borderSubtle),
-        contentPadding = PaddingValues(
-            horizontal = CallTagSpacing.sm,
-            vertical = CallTagSpacing.xs
-        ),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = bgColor,
-            contentColor = fgColor
-        )
+        modifier = modifier.heightIn(min = 68.dp),
+        shape = RoundedCornerShape(CallTagRadius.lg),
+        color = bgColor,
+        border = if (isUrgentRed) null else BorderStroke(1.dp, colors.borderSubtle)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
         ) {
+            TonalIconBox(
+                icon = serviceIcon,
+                tint = iconTint,
+                containerColor = iconContainer,
+                size = 38.dp,
+                iconSize = 19.dp
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (contact.shortCode == "119") "118/119" else contact.shortCode,
                     style = CallTagDesign.monoStyle(
-                        fontSize = if (prominent) 30.sp else 20.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = fgColor
-                    )
+                    ),
+                    maxLines = 1
                 )
                 Text(
                     text = shortTitle,
-                    color = fgColor.copy(alpha = 0.92f),
-                    fontSize = if (prominent) CallTagType.body else CallTagType.label,
-                    fontWeight = FontWeight.Medium
+                    color = fgColor.copy(alpha = if (isUrgentRed) 0.92f else 0.72f),
+                    fontSize = CallTagType.caption,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Icon(
-                imageVector = Icons.Default.Call,
-                contentDescription = null,
-                tint = fgColor.copy(alpha = 0.9f),
-                modifier = Modifier.size(if (prominent) 26.dp else 18.dp)
-            )
         }
     }
 }
@@ -1120,6 +1290,13 @@ private fun LocalEmergencyAgencyCard(
                         shape = RoundedCornerShape(CallTagRadius.md),
                         border = BorderStroke(1.dp, colors.cleanEmerald)
                     ) {
+                        Icon(
+                            imageVector = CallTagIcons.MessageCircle,
+                            contentDescription = null,
+                            tint = colors.cleanEmerald,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(CallTagSpacing.xxs))
                         Text(
                             text = "WhatsApp",
                             color = colors.cleanEmerald,
@@ -1144,14 +1321,15 @@ private fun LocalEmergencyAgencyCard(
                             .fillMaxWidth()
                             .padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Text(
                             text = if (detailsExpanded) "Sembunyikan detail" else "Detail, alamat & peta",
-                            color = colors.textSecondary,
+                            color = colors.textPrimary,
                             fontSize = CallTagType.label,
                             fontWeight = FontWeight.SemiBold
                         )
+                        Spacer(modifier = Modifier.width(CallTagSpacing.xxs))
                         Icon(
                             imageVector = if (detailsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = null,
@@ -1163,44 +1341,79 @@ private fun LocalEmergencyAgencyCard(
             }
 
             if (detailsExpanded && hasExpandableDetails) {
-                Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(CallTagRadius.md))
+                        .background(colors.surfaceSubtle)
+                        .padding(CallTagSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                ) {
                     if (hasSecondaryPhone) {
-                        Text(
-                            text = "Cadangan: ${contact.secondaryPhone}",
-                            style = CallTagDesign.monoStyle(
-                                fontSize = CallTagType.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.textSecondary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Call,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(15.dp)
                             )
-                        )
+                            Text(
+                                text = "Cadangan: ${contact.secondaryPhone}",
+                                style = CallTagDesign.monoStyle(
+                                    fontSize = CallTagType.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary
+                                )
+                            )
+                        }
                     }
                     if (contact.address.isNotBlank()) {
-                        Text(
-                            text = contact.address,
-                            color = colors.textSecondary,
-                            fontSize = CallTagType.label
-                        )
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                        ) {
+                            Icon(
+                                imageVector = CallTagIcons.MapPin,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(15.dp).padding(top = 2.dp)
+                            )
+                            Text(
+                                text = contact.address,
+                                color = colors.textSecondary,
+                                fontSize = CallTagType.label
+                            )
+                        }
                     }
                     if (capabilitiesList.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             capabilitiesList.forEach { cap ->
                                 Surface(
+                                    modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(CallTagRadius.sm),
-                                    color = colors.surfaceSubtle
+                                    color = colors.surfaceCard
                                 ) {
-                                    Text(
-                                        text = cap,
-                                        modifier = Modifier.padding(
-                                            horizontal = CallTagSpacing.xs,
-                                            vertical = 4.dp
-                                        ),
-                                        color = colors.textSecondary,
-                                        fontSize = CallTagType.caption,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = CallTagSpacing.xs, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                                    ) {
+                                        Icon(
+                                            imageVector = CallTagIcons.Check,
+                                            contentDescription = null,
+                                            tint = colors.brandPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = cap,
+                                            color = colors.textPrimary,
+                                            fontSize = CallTagType.caption,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1215,7 +1428,7 @@ private fun LocalEmergencyAgencyCard(
                                     onClick = onDialSecondary,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = CallTagTouch.action),
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(CallTagRadius.md)
                                 ) {
                                     Text(
@@ -1231,14 +1444,22 @@ private fun LocalEmergencyAgencyCard(
                                     onClick = onOpenMap,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = CallTagTouch.action),
-                                    shape = RoundedCornerShape(CallTagRadius.md)
+                                        .heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(CallTagRadius.md),
+                                    border = BorderStroke(1.dp, colors.brandPrimary)
                                 ) {
+                                    Icon(
+                                        imageVector = CallTagIcons.MapPin,
+                                        contentDescription = null,
+                                        tint = colors.brandPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(CallTagSpacing.xxs))
                                     Text(
                                         text = "Buka Peta",
                                         color = colors.brandPrimary,
                                         fontSize = CallTagType.label,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }

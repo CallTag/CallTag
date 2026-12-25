@@ -10,49 +10,44 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import id.calltag.app.util.ClipboardPhoneExtractor
-import id.calltag.app.util.LocalContactChecker
-import id.calltag.app.util.shareCallTagInvite
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,24 +57,24 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -95,9 +90,13 @@ import id.calltag.app.data.local.entity.CallScreeningLog
 import id.calltag.app.data.repository.ConfidenceTier
 import id.calltag.app.data.repository.FullPhoneLookupResult
 import id.calltag.app.data.repository.LookupDisplayStatus
-import id.calltag.app.ui.components.AccountAccessGate
+import id.calltag.app.ui.components.CallTagIcons
 import id.calltag.app.ui.components.CallerIdOverlayCard
-import id.calltag.app.ui.components.ScreenIntro
+import id.calltag.app.ui.components.HeroBannerSurface
+import id.calltag.app.ui.components.QuickActionTile
+import id.calltag.app.ui.components.StatusPill
+import id.calltag.app.ui.components.TonalIconBox
+import id.calltag.app.ui.components.callTagHeroTeal
 import id.calltag.app.ui.theme.CallTagDesign
 import id.calltag.app.ui.theme.CallTagRadius
 import id.calltag.app.ui.theme.CallTagSpacing
@@ -105,8 +104,11 @@ import id.calltag.app.ui.theme.CallTagTouch
 import id.calltag.app.ui.theme.CallTagType
 import id.calltag.app.ui.viewmodel.CallTagMainViewModel
 import id.calltag.app.ui.viewmodel.UiLoadState
+import id.calltag.app.util.ClipboardPhoneExtractor
+import id.calltag.app.util.LocalContactChecker
 import id.calltag.app.util.PhoneNormalizer
 import id.calltag.app.util.RolePermissionManager
+import id.calltag.app.util.shareCallTagInvite
 import java.text.SimpleDateFormat
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -145,16 +147,9 @@ private fun formatModeratorConfirmationDate(timestamp: String): String? {
 }
 
 /**
- * Layar utama.
- *
- * Alur baca dirancang untuk dibaca < 1 detik (DESIGN.md Bagian 1):
- * 1. Judul besar + satu kalimat penjelas.
- * 2. Kolom pencarian nomor — satu-satunya aksi utama di layar ini.
- * 3. Bilah status Caller ID yang tenang (bukan kartu besar yang bersaing).
- * 4. Hasil pencarian: kartu reputasi dengan pita warna di tepi kiri.
- * 5. Riwayat panggilan.
- *
- * Semua angka nomor memakai monospace; semua pemisahan memakai border 1dp, tanpa bayangan.
+ * Layar utama (`Cari`) bergaya Modern Consumer Utility Nusantara Teal:
+ * Hero Search Card, Bento 2 kolom (Mode Fokus | Caller ID), strip sinkronisasi kontak,
+ * kartu hasil reputasi dengan Grid Aksi Cepat 2×2, dan riwayat panggilan terakhir.
  */
 @Composable
 fun HomeScreen(
@@ -268,6 +263,30 @@ fun HomeScreen(
         else Toast.makeText(context, "Izin kontak dibutuhkan agar Mode Fokus tidak menyenyapkan teman Anda.", Toast.LENGTH_LONG).show()
     }
 
+    val handleActivateCallerId: () -> Unit = {
+        val roleIntent = RolePermissionManager.createCallScreeningRoleIntent(context)
+        when {
+            roleIntent != null -> runCatching { roleLauncher.launch(roleIntent) }
+                .onFailure { openSettingsSafe(RolePermissionManager.createDefaultAppsSettingsIntent()) }
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ->
+                legacyPermissionLauncher.launch(RolePermissionManager.getRequiredRuntimePermissions())
+            else -> openSettingsSafe(RolePermissionManager.createDefaultAppsSettingsIntent())
+        }
+    }
+
+    val handleFixDisplayPermissions: () -> Unit = {
+        if (!notificationsEnabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pendingNotificationSettingsFallback = true
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                openSettingsSafe(RolePermissionManager.createNotificationSettingsIntent(context))
+            }
+        } else if (!overlayEnabled) {
+            openSettingsSafe(RolePermissionManager.createOverlayPermissionIntent(context))
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -275,10 +294,10 @@ fun HomeScreen(
         contentPadding = PaddingValues(
             start = CallTagSpacing.md,
             end = CallTagSpacing.md,
-            top = CallTagSpacing.md,
+            top = CallTagSpacing.xs,
             bottom = CallTagSpacing.xxl
         ),
-        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.md)
+        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
     ) {
         item {
             SearchPanel(
@@ -318,72 +337,48 @@ fun HomeScreen(
         val pasteCandidate = clipboardCandidate
         if (pasteCandidate != null) {
             item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(CallTagRadius.md),
-                    color = colors.brandContainer,
-                    border = BorderStroke(1.dp, colors.brandPrimary.copy(alpha = 0.35f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Nomor di papan klip terdeteksi", color = colors.textSecondary, fontSize = CallTagType.caption, fontWeight = FontWeight.Bold)
-                            Text(pasteCandidate, style = CallTagDesign.monoStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary))
-                        }
-                        TextButton(onClick = {
-                            clipboardCandidate = null
-                            dismissedClipboardPhone = pasteCandidate
-                            viewModel.performPhoneLookup(pasteCandidate)
-                        }) {
-                            Text("Cek Sekarang", color = colors.brandPrimary, fontWeight = FontWeight.Bold)
-                        }
-                        IconButton(onClick = {
-                            dismissedClipboardPhone = pasteCandidate
-                            clipboardCandidate = null
-                        }) {
-                            Icon(Icons.Default.Close, contentDescription = "Tutup saran clipboard", tint = colors.textSecondary)
-                        }
+                ClipboardDetectedBanner(
+                    phone = pasteCandidate,
+                    onCheck = {
+                        clipboardCandidate = null
+                        dismissedClipboardPhone = pasteCandidate
+                        viewModel.performPhoneLookup(pasteCandidate)
+                    },
+                    onDismiss = {
+                        dismissedClipboardPhone = pasteCandidate
+                        clipboardCandidate = null
                     }
-                }
+                )
             }
         }
 
         item {
             val focusActive = focusUntilMs > System.currentTimeMillis()
-            val focusSummary = when {
-                !focusActive -> "Mode Fokus: Mati · ketuk untuk menyenyapkan nomor belum disimpan saat sibuk/rapat"
-                focusUntilMs == Long.MAX_VALUE -> "Mode Fokus: AKTIF (sampai dimatikan)"
+            val focusHint = when {
+                !focusActive -> "Senyapkan nomor asing"
+                focusUntilMs == Long.MAX_VALUE -> "Sampai dimatikan"
                 else -> {
                     val mins = ((focusUntilMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
-                    "Mode Fokus: AKTIF ($mins menit tersisa)"
+                    "$mins menit tersisa"
                 }
             }
-            Surface(
-                onClick = {
-                    if (focusActive) {
-                        showFocusDialog = true
-                    } else if (LocalContactChecker.hasContactsPermission(context)) {
+            BentoStatusRow(
+                focusActive = focusActive,
+                focusHint = focusHint,
+                onFocusClick = {
+                    if (focusActive || LocalContactChecker.hasContactsPermission(context)) {
                         showFocusDialog = true
                     } else {
                         focusContactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(CallTagRadius.md),
-                color = if (focusActive) colors.brandContainer else colors.surfaceCard,
-                border = BorderStroke(1.dp, if (focusActive) colors.brandPrimary else colors.borderSubtle)
-            ) {
-                Text(
-                    text = focusSummary,
-                    modifier = Modifier.padding(horizontal = CallTagSpacing.md, vertical = CallTagSpacing.sm),
-                    color = if (focusActive) colors.brandPrimary else colors.textSecondary,
-                    fontSize = CallTagType.bodySmall,
-                    fontWeight = if (focusActive) FontWeight.Bold else FontWeight.Medium
-                )
-            }
+                isRoleHeld = isRoleHeld,
+                notificationsEnabled = notificationsEnabled,
+                overlayEnabled = overlayEnabled,
+                autoBlockEnabled = autoBlockEnabled,
+                onActivateCallerId = handleActivateCallerId,
+                onFixDisplayPermissions = handleFixDisplayPermissions
+            )
         }
 
         if (isLoggedIn && !contactSyncAuto) {
@@ -392,48 +387,42 @@ fun HomeScreen(
                     onClick = onNavigateToAccount,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(CallTagRadius.md),
-                    color = colors.surfaceCard,
+                    color = colors.surfaceSubtle,
                     border = BorderStroke(1.dp, colors.borderSubtle)
                 ) {
-                    Text(
-                        text = "Sinkronisasi kontak komunitas belum aktif. Ketuk untuk mengaktifkan di menu Akun agar nama penelepon komunitas tampil lengkap.",
-                        modifier = Modifier.padding(CallTagSpacing.sm),
-                        color = colors.textSecondary,
-                        fontSize = CallTagType.bodySmall
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                    ) {
+                        TonalIconBox(
+                            icon = CallTagIcons.Users,
+                            tint = colors.brandPrimary,
+                            containerColor = colors.brandContainer,
+                            size = 32.dp,
+                            iconSize = 16.dp,
+                            radius = CallTagRadius.sm
+                        )
+                        Text(
+                            text = "Sinkronisasi kontak komunitas belum aktif",
+                            modifier = Modifier.weight(1f),
+                            color = colors.textPrimary,
+                            fontSize = CallTagType.label,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
-        }
-
-        item {
-            CallerIdStatusBar(
-                isRoleHeld = isRoleHeld,
-                notificationsEnabled = notificationsEnabled,
-                overlayEnabled = overlayEnabled,
-                autoBlockEnabled = autoBlockEnabled,
-                onActivateCallerId = {
-                    val roleIntent = RolePermissionManager.createCallScreeningRoleIntent(context)
-                    when {
-                        roleIntent != null -> runCatching { roleLauncher.launch(roleIntent) }
-                            .onFailure { openSettingsSafe(RolePermissionManager.createDefaultAppsSettingsIntent()) }
-                        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ->
-                            legacyPermissionLauncher.launch(RolePermissionManager.getRequiredRuntimePermissions())
-                        else -> openSettingsSafe(RolePermissionManager.createDefaultAppsSettingsIntent())
-                    }
-                },
-                onFixDisplayPermissions = {
-                    if (!notificationsEnabled) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            pendingNotificationSettingsFallback = true
-                            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            openSettingsSafe(RolePermissionManager.createNotificationSettingsIntent(context))
-                        }
-                    } else if (!overlayEnabled) {
-                        openSettingsSafe(RolePermissionManager.createOverlayPermissionIntent(context))
-                    }
-                }
-            )
         }
 
         if (overlayPreview != null) {
@@ -477,7 +466,7 @@ fun HomeScreen(
         item {
             SectionHeader(
                 title = "Panggilan Terakhir",
-                meta = if (screeningLogs.isNotEmpty()) "${screeningLogs.size} aktivitas" else null
+                meta = "${screeningLogs.size} tersaring"
             )
         }
 
@@ -499,7 +488,7 @@ fun HomeScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(CallTagRadius.md),
+                shape = RoundedCornerShape(CallTagRadius.lg),
                 color = colors.surfaceCard,
                 border = BorderStroke(1.dp, colors.borderSubtle)
             ) {
@@ -508,9 +497,16 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
                 ) {
+                    TonalIconBox(
+                        icon = CallTagIcons.Share2,
+                        tint = colors.brandPrimary,
+                        containerColor = colors.brandContainer,
+                        size = 40.dp,
+                        iconSize = 20.dp
+                    )
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = "Ajak Teman & Keluarga",
@@ -519,16 +515,18 @@ fun HomeScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Makin banyak orang pakai CallTag, makin lengkap nama penelepon yang langsung muncul.",
+                            text = "Makin banyak orang pakai CallTag, makin lengkap nama penelepon yang muncul.",
                             color = colors.textSecondary,
-                            fontSize = CallTagType.bodySmall
+                            fontSize = CallTagType.label
                         )
                     }
                     OutlinedButton(
                         onClick = { shareCallTagInvite(context) },
-                        shape = RoundedCornerShape(CallTagRadius.md)
+                        shape = RoundedCornerShape(CallTagRadius.pill),
+                        border = BorderStroke(1.dp, colors.brandPrimary.copy(alpha = 0.4f)),
+                        contentPadding = PaddingValues(horizontal = CallTagSpacing.sm, vertical = 6.dp)
                     ) {
-                        Text("Bagikan", color = colors.brandPrimary, fontWeight = FontWeight.SemiBold)
+                        Text("Bagikan", color = colors.brandPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -539,10 +537,16 @@ fun HomeScreen(
         val activeNow = focusUntilMs > System.currentTimeMillis()
         AlertDialog(
             onDismissRequest = { showFocusDialog = false },
-            title = { Text("Mode Fokus") },
+            shape = RoundedCornerShape(CallTagRadius.xl),
+            containerColor = colors.surfaceCard,
+            title = { Text("Mode Fokus", fontWeight = FontWeight.Bold, color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                    Text("Nomor yang belum tersimpan di kontak akan berdering senyap (darurat, nomor resmi, kurir & panggilan berulang 2x/3 menit tetap lolos).")
+                    Text(
+                        "Nomor yang belum tersimpan di kontak akan berdering senyap (darurat, nomor resmi, kurir & panggilan berulang 2x/3 menit tetap lolos).",
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.bodySmall
+                    )
                     OutlinedButton(onClick = { viewModel.setFocusModeDurationMinutes(60); showFocusDialog = false }, modifier = Modifier.fillMaxWidth()) {
                         Text("Aktifkan 1 Jam")
                     }
@@ -553,8 +557,12 @@ fun HomeScreen(
                         Text("Aktifkan Sampai Dimatikan")
                     }
                     if (activeNow) {
-                        Button(onClick = { viewModel.setFocusModeDurationMinutes(null); showFocusDialog = false }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Matikan Mode Fokus")
+                        Button(
+                            onClick = { viewModel.setFocusModeDurationMinutes(null); showFocusDialog = false },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.brandSolid, contentColor = colors.onBrand)
+                        ) {
+                            Text("Matikan Mode Fokus", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -567,15 +575,9 @@ fun HomeScreen(
 }
 
 /* ------------------------------------------------------------------ */
-/* Panel pencarian                                                     */
+/* Hero Search Card                                                    */
 /* ------------------------------------------------------------------ */
 
-/**
- * Panel pencarian. Kolom input digabung dengan tombol cari di dalam satu bidang
- * tegas, sehingga mata membaca satu kontrol bukan dua. Nomor contoh dipisah
- * dengan garis putus agar jelas itu bukan input.
- */
-// Bidang dan tombol kini disusun vertikal agar nomor tetap terbaca pada layar kecil.
 @Composable
 private fun SearchPanel(
     searchQuery: String,
@@ -587,108 +589,204 @@ private fun SearchPanel(
     onSampleChipClick: (String) -> Unit
 ) {
     val colors = CallTagDesign.colors
+    val heroBg = callTagHeroTeal()
     val canSearch = searchQuery.isNotBlank() && !isLoading
+    val ctaBg = if (colors.isDark) colors.brandSolid else Color(0xFF14181A)
+    val ctaFg = if (colors.isDark) colors.onBrand else Color.White
 
-    Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
+    HeroBannerSurface(
+        containerColor = heroBg,
+        padding = CallTagSpacing.md
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
+            Surface(
+                shape = RoundedCornerShape(CallTagRadius.pill),
+                color = Color.Black.copy(alpha = 0.22f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = CallTagSpacing.xs, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "CEK NOMOR",
+                        color = Color.White,
+                        fontSize = CallTagType.caption,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Siapa yang menelepon?",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.5).sp
+            )
+            Text(
+                text = "Kenali reputasi nomor asing dari laporan komunitas.",
+                color = Color.White.copy(alpha = 0.86f),
+                fontSize = CallTagType.bodySmall
+            )
+        }
+
+        // Kolom input nomor putih + pill Tempel inline.
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(CallTagRadius.lg),
-            color = colors.brandContainer
+            shape = RoundedCornerShape(CallTagRadius.md),
+            color = colors.surfaceCard
         ) {
-            Column(
-                modifier = Modifier.padding(CallTagSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(CallTagSpacing.lg)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
             ) {
-                ScreenIntro(
-                    eyebrow = "CEK NOMOR",
-                    title = "Siapa yang menelepon?",
-                    description = "Kenali reputasi nomor asing dari laporan komunitas."
+                Icon(
+                    imageVector = Icons.Default.Call,
+                    contentDescription = null,
+                    tint = colors.brandPrimary,
+                    modifier = Modifier.size(20.dp)
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onQueryChange,
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(CallTagRadius.md),
-                        label = { Text("Nomor telepon") },
-                        placeholder = {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Nomor telepon",
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.caption,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (searchQuery.isEmpty()) {
                             Text(
                                 text = "08xx atau +628xx",
                                 style = CallTagDesign.monoStyle(
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Normal,
-                                    color = colors.textSecondary
+                                    color = colors.textSecondary.copy(alpha = 0.7f)
                                 )
                             )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = onClearQuery) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Hapus nomor",
-                                        tint = colors.textSecondary
-                                    )
-                                }
-                            }
-                        },
-                        textStyle = CallTagDesign.monoStyle(
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary
-                        ),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Phone,
-                            imeAction = ImeAction.Search
-                        ),
-                        keyboardActions = KeyboardActions(onSearch = { if (canSearch) onSearch() }),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.brandPrimary,
-                            unfocusedBorderColor = colors.borderStrong,
-                            focusedLabelColor = colors.brandPrimary,
-                            unfocusedLabelColor = colors.textSecondary,
-                            focusedContainerColor = colors.surfaceCard,
-                            unfocusedContainerColor = colors.surfaceCard
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onQueryChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = CallTagDesign.monoStyle(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary
+                            ),
+                            cursorBrush = SolidColor(colors.brandPrimary),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Phone,
+                                imeAction = ImeAction.Search
+                            ),
+                            keyboardActions = KeyboardActions(onSearch = { if (canSearch) onSearch() })
                         )
-                    )
-                    Button(
-                        onClick = onSearch,
-                        enabled = canSearch,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
-                        shape = RoundedCornerShape(CallTagRadius.md),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.brandSolid,
-                            contentColor = colors.onBrand
-                        )
+                    }
+                }
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = onClearQuery,
+                        modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(CallTagSpacing.xs))
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Hapus nomor",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onPasteFromClipboard,
+                    shape = RoundedCornerShape(CallTagRadius.iconBox),
+                    color = colors.brandContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = CallTagIcons.Paste,
+                            contentDescription = null,
+                            tint = colors.brandPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
                         Text(
-                            text = if (isLoading) "Memeriksa nomor…" else "Cek nomor",
-                            fontSize = CallTagType.subtitle,
+                            text = "Tempel",
+                            color = colors.brandPrimary,
+                            fontSize = CallTagType.label,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
         }
-        var examplesOpen by remember { mutableStateOf(false) }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically
+
+        // CTA Utama "Cek nomor".
+        Button(
+            onClick = onSearch,
+            enabled = canSearch,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = CallTagTouch.action),
+            shape = RoundedCornerShape(CallTagRadius.md),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ctaBg,
+                contentColor = ctaFg,
+                disabledContainerColor = ctaBg.copy(alpha = 0.55f),
+                disabledContentColor = ctaFg.copy(alpha = 0.72f)
+            )
         ) {
-            TextButton(onClick = onPasteFromClipboard) { Text("Tempel nomor") }
-            Box {
-                TextButton(onClick = { examplesOpen = true }) { Text("Coba contoh") }
-                DropdownMenu(expanded = examplesOpen, onDismissRequest = { examplesOpen = false }) {
-                    QUICK_SAMPLE_CHIPS.forEach { sample ->
-                        DropdownMenuItem(
-                            text = { Text(sample.tagLabel) },
-                            onClick = {
-                                examplesOpen = false
-                                onSampleChipClick(sample.phone)
-                            }
+            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(CallTagSpacing.xs))
+            Text(
+                text = if (isLoading) "Memeriksa nomor…" else "Cek nomor",
+                fontSize = CallTagType.subtitle,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        // Baris contoh nomor horizontal scrollable (tidak terpotong di tepi layar).
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+        ) {
+            Text(
+                text = "Coba contoh",
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = CallTagType.label,
+                fontWeight = FontWeight.SemiBold
+            )
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+            ) {
+                items(QUICK_SAMPLE_CHIPS, key = { it.phone }) { sample ->
+                    Surface(
+                        onClick = { onSampleChipClick(sample.phone) },
+                        shape = RoundedCornerShape(CallTagRadius.pill),
+                        color = Color.Black.copy(alpha = 0.22f)
+                    ) {
+                        Text(
+                            text = sample.tagLabel,
+                            modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = 6.dp),
+                            color = Color.White,
+                            fontSize = CallTagType.label,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -698,16 +796,85 @@ private fun SearchPanel(
 }
 
 /* ------------------------------------------------------------------ */
-/* Bilah status Caller ID                                              */
+/* Banner clipboard terdeteksi                                         */
 /* ------------------------------------------------------------------ */
 
-/**
- * Bilah status tipis. Saat aktif penuh hanya satu baris tenang agar pencarian tetap fokus.
- * Saat peran Caller ID atau izin notifikasi/popup belum aktif, bilah berubah warna amber
- * dengan satu tombol aksi langsung.
- */
 @Composable
-private fun CallerIdStatusBar(
+private fun ClipboardDetectedBanner(
+    phone: String,
+    onCheck: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = CallTagDesign.colors
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CallTagRadius.md),
+        color = colors.surfaceCard,
+        border = BorderStroke(1.dp, colors.borderSubtle)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = CallTagSpacing.sm, end = CallTagSpacing.xxs, top = CallTagSpacing.xs, bottom = CallTagSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Call,
+                contentDescription = null,
+                tint = colors.brandPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Nomor di papan klip terdeteksi",
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.caption,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = phone,
+                    style = CallTagDesign.monoStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Button(
+                onClick = onCheck,
+                shape = RoundedCornerShape(CallTagRadius.pill),
+                contentPadding = PaddingValues(horizontal = CallTagSpacing.sm, vertical = 6.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.brandSolid,
+                    contentColor = colors.onBrand
+                )
+            ) {
+                Text("Cek Sekarang", fontSize = CallTagType.label, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Tutup saran clipboard",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Bento 2 Kolom: Mode Fokus | Caller ID                               */
+/* ------------------------------------------------------------------ */
+
+@Composable
+private fun BentoStatusRow(
+    focusActive: Boolean,
+    focusHint: String,
+    onFocusClick: () -> Unit,
     isRoleHeld: Boolean,
     notificationsEnabled: Boolean,
     overlayEnabled: Boolean,
@@ -719,77 +886,144 @@ private fun CallerIdStatusBar(
     val needsDisplayPermission = isRoleHeld && (!notificationsEnabled || !overlayEnabled)
     val isFullyReady = isRoleHeld && notificationsEnabled && overlayEnabled
 
-    val titleText = when {
-        !isRoleHeld -> "Caller ID belum aktif"
-        needsDisplayPermission -> "Caller ID perlu izin tampilan"
-        else -> "Caller ID aktif"
-    }
-    val subtitleText = when {
-        !isRoleHeld -> "Kenali penipu saat telepon berdering."
-        !notificationsEnabled && !overlayEnabled -> "Aktifkan notifikasi & popup agar peringatan tampil saat telepon masuk."
-        !notificationsEnabled -> "Aktifkan notifikasi agar peringatan panggilan masuk muncul."
-        !overlayEnabled -> "Aktifkan izin popup agar kartu Caller ID tampil di atas layar panggilan."
-        autoBlockEnabled -> "Blokir penipu otomatis: aktif"
-        else -> "Blokir penipu otomatis: nonaktif"
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CallTagRadius.md),
-        color = if (isFullyReady) colors.surfaceCard else colors.suspiciousAmberContainer,
-        border = BorderStroke(
-            1.dp,
-            if (isFullyReady) colors.borderSubtle else colors.suspiciousAmber.copy(alpha = 0.45f)
-        )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
     ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = CallTagSpacing.sm,
-                vertical = CallTagSpacing.xs
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+        // Tile kiri: Mode Fokus
+        Surface(
+            onClick = onFocusClick,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .heightIn(min = 120.dp),
+            shape = RoundedCornerShape(CallTagRadius.lg),
+            color = if (focusActive) colors.brandContainer else colors.surfaceCard,
+            border = BorderStroke(1.dp, if (focusActive) colors.brandPrimary else colors.borderSubtle)
         ) {
-            Icon(
-                imageVector = if (isFullyReady) Icons.Default.CheckCircle else Icons.Default.Warning,
-                contentDescription = null,
-                tint = if (isFullyReady) colors.cleanEmerald else colors.suspiciousAmber,
-                modifier = Modifier.size(18.dp)
-            )
-
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+                modifier = Modifier.padding(CallTagSpacing.sm),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = titleText,
-                    color = colors.textPrimary,
-                    fontSize = CallTagType.label,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = subtitleText,
-                    color = colors.textSecondary,
-                    fontSize = CallTagType.caption
-                )
-            }
-
-            if (!isFullyReady) {
-                Button(
-                    onClick = if (!isRoleHeld) onActivateCallerId else onFixDisplayPermissions,
-                    modifier = Modifier.heightIn(min = CallTagTouch.compact),
-                    shape = RoundedCornerShape(CallTagRadius.sm),
-                    contentPadding = PaddingValues(horizontal = CallTagSpacing.md),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.brandSolid,
-                        contentColor = colors.onBrand
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    TonalIconBox(
+                        icon = CallTagIcons.Moon,
+                        tint = colors.brandPrimary,
+                        containerColor = if (focusActive) colors.surfaceCard else colors.brandContainer,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
+                    StatusPill(
+                        text = if (focusActive) "Aktif" else "Mati",
+                        fg = if (focusActive) colors.brandPrimary else colors.textSecondary,
+                        bg = if (focusActive) colors.surfaceCard else colors.surfaceSubtle,
+                        showDot = true
+                    )
+                }
+                Spacer(modifier = Modifier.height(CallTagSpacing.sm))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (!isRoleHeld) "Aktifkan" else "Lengkapi",
-                        fontSize = CallTagType.label,
+                        text = "Mode Fokus",
+                        color = colors.textPrimary,
+                        fontSize = CallTagType.subtitle,
                         fontWeight = FontWeight.Bold
                     )
+                    Text(
+                        text = focusHint,
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Tile kanan: Caller ID
+        Surface(
+            onClick = {
+                when {
+                    !isRoleHeld -> onActivateCallerId()
+                    needsDisplayPermission -> onFixDisplayPermissions()
+                    else -> Unit
+                }
+            },
+            enabled = !isFullyReady,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .heightIn(min = 120.dp),
+            shape = RoundedCornerShape(CallTagRadius.lg),
+            color = colors.surfaceCard,
+            border = BorderStroke(
+                1.dp,
+                if (isFullyReady) colors.borderSubtle else colors.suspiciousAmber.copy(alpha = 0.45f)
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(CallTagSpacing.sm),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TonalIconBox(
+                        icon = if (isFullyReady) CallTagIcons.ShieldCheck else CallTagIcons.Shield,
+                        tint = if (isFullyReady) colors.brandPrimary else colors.suspiciousAmber,
+                        containerColor = if (isFullyReady) colors.brandContainer else colors.suspiciousAmberContainer,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
+                    StatusPill(
+                        text = if (isFullyReady) "Aktif" else "Perlu izin",
+                        fg = if (isFullyReady) colors.cleanEmerald else colors.suspiciousAmber,
+                        bg = if (isFullyReady) colors.cleanEmeraldContainer else colors.suspiciousAmberContainer,
+                        showDot = true
+                    )
+                }
+                Spacer(modifier = Modifier.height(CallTagSpacing.sm))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Caller ID",
+                        color = colors.textPrimary,
+                        fontSize = CallTagType.subtitle,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!isFullyReady) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (!isRoleHeld) "Aktifkan" else "Lengkapi",
+                                color = colors.brandPrimary,
+                                fontSize = CallTagType.label,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.brandPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (autoBlockEnabled) "Blokir otomatis aktif" else "Blokir otomatis nonaktif",
+                            color = colors.textSecondary,
+                            fontSize = CallTagType.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -797,13 +1031,9 @@ private fun CallerIdStatusBar(
 }
 
 /* ------------------------------------------------------------------ */
-/* Kartu profil hasil pencarian                                        */
+/* Kartu hasil pencarian (`02-Home-Lookup-Result`)                     */
 /* ------------------------------------------------------------------ */
 
-/**
- * Kartu reputasi nomor. Pita warna 4dp di tepi kiri memberi sinyal bahaya
- * yang terbaca dari sudut mata tanpa harus membaca teks.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CallerProfileResultCard(
@@ -855,44 +1085,41 @@ private fun CallerProfileResultCard(
     } else {
         pt.topCommunityLabel.ifBlank { result.statusHeadline }
     }
+    val canDispute = result.displayStatus == LookupDisplayStatus.SUSPICIOUS ||
+        result.displayStatus == LookupDisplayStatus.SPAM ||
+        result.displayStatus == LookupDisplayStatus.DANGER_SCAM ||
+        result.displayStatus == LookupDisplayStatus.COMMUNITY_TAGGED ||
+        result.displayStatus == LookupDisplayStatus.CLEAN_OBSERVED
+    val initials = CallTagDesign.callerInitials(displayTitle, visualLevelKey)
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CallTagRadius.lg),
-        color = colors.surfaceCard,
-        border = BorderStroke(1.dp, colors.borderSubtle)
-    ) {
-        Column(
-            modifier = Modifier
-                .drawBehind { drawRect(color = badgeColor, size = Size(4.dp.toPx(), size.height)) }
-                .padding(CallTagSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.md)
+    Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
+        // Kartu Verdict Utama dengan pita kiri 4dp.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(CallTagRadius.lg),
+            color = colors.surfaceCard,
+            border = BorderStroke(1.dp, colors.borderSubtle)
         ) {
-            // Baris status ringkas di atas.
-            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                Text(
-                    text = "HASIL PEMERIKSAAN • ${result.source}",
-                    color = colors.textSecondary,
-                    fontSize = CallTagType.caption,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
-                )
-                // Identitas nomor + tombol salin cepat.
+            Column(
+                modifier = Modifier
+                    .drawBehind { drawRect(color = badgeColor, size = Size(4.dp.toPx(), size.height)) }
+                    .padding(CallTagSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = pt.phoneE164,
-                        modifier = Modifier.weight(1f),
-                        style = CallTagDesign.monoStyle(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
+                        text = "HASIL PEMERIKSAAN • ${result.source}",
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.caption,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp,
+                        modifier = Modifier.weight(1f)
                     )
-                    TextButton(
+                    Surface(
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             if (clipboard != null) {
@@ -902,21 +1129,89 @@ private fun CallerProfileResultCard(
                                 Toast.makeText(context, "Clipboard tidak tersedia.", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        modifier = Modifier.heightIn(min = CallTagTouch.compact)
+                        shape = RoundedCornerShape(CallTagRadius.sm),
+                        color = colors.surfaceSubtle
                     ) {
-                        Text("Salin nomor", color = colors.brandPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.padding(horizontal = CallTagSpacing.xs, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = CallTagIcons.Copy,
+                                contentDescription = null,
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Salin nomor",
+                                color = colors.textPrimary,
+                                fontSize = CallTagType.caption,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
-                Text(
-                    text = displayTitle,
-                    color = colors.textPrimary,
-                    fontSize = CallTagType.title,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = pt.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(pt.phoneE164) },
-                    color = colors.textSecondary, fontSize = CallTagType.bodySmall
-                )
+
+                // Avatar + Identitas + Nomor Monospace
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(badgeColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initials,
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = displayTitle,
+                            color = colors.textPrimary,
+                            fontSize = CallTagType.title,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 22.sp
+                        )
+                        Text(
+                            text = pt.phoneE164,
+                            style = CallTagDesign.monoStyle(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colors.textPrimary
+                            )
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Call,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = pt.carrier.ifBlank { PhoneNormalizer.detectCarrierContext(pt.phoneE164) },
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.bodySmall
+                    )
+                }
+
                 if (result.displayStatus == LookupDisplayStatus.VERIFIED) {
                     result.verifiedAt?.let { Text("Diverifikasi: ${it.take(10)}", color = colors.textSecondary, fontSize = CallTagType.label) }
                     result.verifiedExpiresAt?.let { Text("Berlaku hingga: $it", color = colors.textSecondary, fontSize = CallTagType.label) }
@@ -926,15 +1221,27 @@ private fun CallerProfileResultCard(
                         }
                     }
                 }
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                 ) {
-                    TagChip(text = statusText, fg = badgeColor, bg = containerColor)
+                    StatusPill(
+                        text = statusText,
+                        fg = badgeColor,
+                        bg = containerColor,
+                        icon = if (visualLevelKey == "DANGER_SCAM" || visualLevelKey == "SPAM") Icons.Default.Warning else null
+                    )
                     if (confidenceLabel.isNotBlank() && !(result.displayStatus == LookupDisplayStatus.SPAM && pt.pendingDangerReview)) {
-                        TagChip(text = confidenceLabel, fg = colors.textSecondary, bg = colors.surfaceSubtle)
+                        StatusPill(
+                            text = confidenceLabel,
+                            fg = colors.textPrimary,
+                            bg = colors.surfaceSubtle,
+                            icon = CallTagIcons.ShieldCheck
+                        )
                     }
                 }
+
                 if (result.displayStatus == LookupDisplayStatus.DANGER_SCAM && pt.moderatorConfirmedDanger) {
                     pt.moderatorConfirmedAt?.let(::formatModeratorConfirmationDate)?.let { date ->
                         Text(
@@ -952,57 +1259,107 @@ private fun CallerProfileResultCard(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-            }
 
-            // Skor risiko — sembunyikan meteran 0/100 saat UNKNOWN, OFFLINE, atau COMMUNITY_TAGGED bersih agar tidak menipu.
-            val showRiskMeter = !isUnverifiedOrOffline &&
-                result.displayStatus != LookupDisplayStatus.COMMUNITY_TAGGED &&
-                result.displayStatus != LookupDisplayStatus.VERIFIED
-            if (showRiskMeter) {
-                Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                    Row(
+                // Risk Score Meter Block
+                val showRiskMeter = !isUnverifiedOrOffline &&
+                    result.displayStatus != LookupDisplayStatus.COMMUNITY_TAGGED &&
+                    result.displayStatus != LookupDisplayStatus.VERIFIED
+                if (showRiskMeter) {
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        shape = RoundedCornerShape(CallTagRadius.md),
+                        color = containerColor
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = "Skor risiko", color = colors.textPrimary, fontSize = CallTagType.body, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = "${pt.uniqueReporters} pelapor",
-                                color = colors.textSecondary,
-                                fontSize = CallTagType.label
+                        Column(
+                            modifier = Modifier.padding(CallTagSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Skor risiko",
+                                        color = colors.textPrimary,
+                                        fontSize = CallTagType.body,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${pt.uniqueReporters} pelapor",
+                                        color = colors.textSecondary,
+                                        fontSize = CallTagType.label
+                                    )
+                                }
+                                Text(
+                                    text = "${pt.spamScore.toInt()} / 100",
+                                    style = CallTagDesign.monoStyle(
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = badgeColor
+                                    )
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { (pt.spamScore.toFloat() / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(CallTagRadius.pill)),
+                                color = badgeColor,
+                                trackColor = colors.surfaceCard
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Aman", color = colors.textSecondary, fontSize = CallTagType.caption)
+                                Text("Bahaya", color = badgeColor, fontSize = CallTagType.caption, fontWeight = FontWeight.Bold)
+                            }
+                            if (result.statusSubtext.isNotBlank()) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = badgeColor,
+                                        modifier = Modifier.size(16.dp).padding(top = 1.dp)
+                                    )
+                                    Text(
+                                        text = result.statusSubtext,
+                                        color = colors.textPrimary,
+                                        fontSize = CallTagType.bodySmall,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
                         }
-                        Text(
-                            text = "${pt.spamScore.toInt()} / 100",
-                            style = CallTagDesign.monoStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = badgeColor)
-                        )
                     }
-                    LinearProgressIndicator(
-                        progress = { (pt.spamScore.toFloat() / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(CallTagSpacing.xs).clip(RoundedCornerShape(CallTagRadius.pill)),
-                        color = badgeColor,
-                        trackColor = colors.surfaceSubtle
+                } else if (result.statusSubtext.isNotBlank()) {
+                    Text(
+                        text = result.statusSubtext,
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.bodySmall
                     )
-                    if (result.statusSubtext.isNotBlank()) {
-                        Text(
-                            text = result.statusSubtext,
-                            color = colors.textSecondary,
-                            fontSize = CallTagType.bodySmall
-                        )
-                    }
                 }
-            } else if (result.statusSubtext.isNotBlank()) {
-                Text(
-                    text = result.statusSubtext,
-                    color = colors.textSecondary,
-                    fontSize = CallTagType.bodySmall
-                )
             }
+        }
 
-            // Awan #Tag komunitas (semua variasi tag gratis tanpa paywall).
-            var showAllTags by rememberSaveable(pt.phoneE164) { mutableStateOf(false) }
-            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+        // Kartu #Tag Komunitas & rincian expandable
+        var showAllTags by rememberSaveable(pt.phoneE164) { mutableStateOf(false) }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(CallTagRadius.lg),
+            color = colors.surfaceCard,
+            border = BorderStroke(1.dp, colors.borderSubtle)
+        ) {
+            Column(
+                modifier = Modifier.padding(CallTagSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+            ) {
                 Text(
                     text = if (hashtags.isNotEmpty()) "Semua #Tag komunitas (${hashtags.size})" else "#Tag komunitas",
                     color = colors.textPrimary,
@@ -1010,7 +1367,11 @@ private fun CallerProfileResultCard(
                     fontWeight = FontWeight.Bold
                 )
                 if (hashtags.isEmpty()) {
-                    Text(text = "Belum ada #Tag untuk nomor ini.", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+                    Text(
+                        text = "Belum ada #Tag untuk nomor ini.",
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.bodySmall
+                    )
                 } else {
                     val visibleTags = if (showAllTags || hashtags.size <= 6) hashtags else hashtags.take(6)
                     FlowRow(
@@ -1030,92 +1391,119 @@ private fun CallerProfileResultCard(
                         }
                     }
                 }
-            }
-            OutlinedButton(
-                onClick = onAddInfoTagThisPhone,
-                modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
-                shape = RoundedCornerShape(CallTagRadius.md)
-            ) { Text("+ Tambah #Tag Info", color = colors.brandPrimary, fontWeight = FontWeight.Bold) }
-
-            // Aksi: satu primer, satu sekunder.
-            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                Button(
-                    onClick = onReportThisPhone,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
-                    shape = RoundedCornerShape(CallTagRadius.md),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.brandSolid, contentColor = colors.onBrand)
+                HorizontalDivider(color = colors.borderSubtle)
+                Surface(
+                    onClick = { detailsExpanded = !detailsExpanded },
+                    color = colors.surfaceCard,
+                    shape = RoundedCornerShape(CallTagRadius.sm)
                 ) {
-                    Text(text = "Laporkan gangguan / penipuan", fontSize = CallTagType.body, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CallTagTouch.compact),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = if (detailsExpanded) "Tutup rincian komunitas" else "Lihat rincian komunitas",
+                                color = colors.textPrimary,
+                                fontSize = CallTagType.bodySmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${hashtags.size} #Tag · ${result.recentReports.size} catatan",
+                                style = CallTagDesign.monoStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceSubtle),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (detailsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
-                if (result.displayStatus == LookupDisplayStatus.SUSPICIOUS ||
-                    result.displayStatus == LookupDisplayStatus.SPAM ||
-                    result.displayStatus == LookupDisplayStatus.DANGER_SCAM ||
-                    result.displayStatus == LookupDisplayStatus.COMMUNITY_TAGGED ||
-                    result.displayStatus == LookupDisplayStatus.CLEAN_OBSERVED
-                ) {
-                    OutlinedButton(
-                        onClick = onDisputeThisPhone,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
-                        shape = RoundedCornerShape(CallTagRadius.md)
-                    ) { Text("Ajukan koreksi / hapus tag keliru", color = colors.brandPrimary, fontWeight = FontWeight.SemiBold) }
-                }
-                if (whatsAppUrl != null) {
-                    OutlinedButton(
-                        onClick = { openLink(whatsAppUrl) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
-                        shape = RoundedCornerShape(CallTagRadius.md)
-                    ) { Text("Lihat di WhatsApp", color = colors.brandPrimary, fontWeight = FontWeight.SemiBold) }
-                }
-                OutlinedButton(
-                    onClick = onShowOverlayPreview,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
-                    shape = RoundedCornerShape(CallTagRadius.md),
-                    border = BorderStroke(1.dp, colors.borderStrong)
-                ) {
-                    Text(text = "Lihat tampilan telepon", color = colors.textPrimary, fontSize = CallTagType.body, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            HorizontalDivider(color = colors.borderSubtle)
-            Surface(
-                onClick = { detailsExpanded = !detailsExpanded },
-                color = colors.surfaceCard,
-                shape = RoundedCornerShape(CallTagRadius.sm)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
+                if (detailsExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
                         Text(
-                            text = if (detailsExpanded) "Tutup rincian komunitas" else "Lihat rincian komunitas",
+                            text = "Catatan pengguna lain",
                             color = colors.textPrimary,
-                            fontSize = CallTagType.body,
+                            fontSize = CallTagType.subtitle,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = "${hashtags.size} #Tag · ${result.recentReports.size} catatan",
-                            color = colors.textSecondary,
-                            fontSize = CallTagType.label
-                        )
+                        if (result.recentReports.isEmpty()) {
+                            Text(
+                                text = "Belum ada catatan untuk nomor ini.",
+                                color = colors.textSecondary,
+                                fontSize = CallTagType.bodySmall
+                            )
+                        }
+                        result.recentReports.forEach { rep ->
+                            ReportNote(tag = rep.tagName, callType = friendlyCallType(rep.callType), comment = rep.comment)
+                        }
                     }
-                    Icon(
-                        imageVector = if (detailsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = colors.brandPrimary
-                    )
                 }
             }
-            if (detailsExpanded) {
-                // Catatan pengguna lain.
-                Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
-                    Text(text = "Catatan pengguna lain", color = colors.textPrimary, fontSize = CallTagType.subtitle, fontWeight = FontWeight.Bold)
-                    if (result.recentReports.isEmpty()) {
-                        Text(text = "Belum ada catatan untuk nomor ini.", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+        }
+
+        // 1 CTA Utama penuh + Grid Aksi Cepat 2×2.
+        Button(
+            onClick = onReportThisPhone,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = CallTagTouch.action),
+            shape = RoundedCornerShape(CallTagRadius.md),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.brandSolid,
+                contentColor = colors.onBrand
+            )
+        ) {
+            Icon(CallTagIcons.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(CallTagSpacing.xs))
+            Text(
+                text = "Laporkan gangguan / penipuan",
+                fontSize = CallTagType.body,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        val secondaryTiles = buildList<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, () -> Unit>> {
+            add(Triple(CallTagIcons.Tag, "+ Tambah #Tag Info", onAddInfoTagThisPhone))
+            if (whatsAppUrl != null) {
+                add(Triple(CallTagIcons.MessageCircle, "Lihat di WhatsApp") { openLink(whatsAppUrl) })
+            }
+            add(Triple(CallTagIcons.Smartphone, "Lihat tampilan telepon", onShowOverlayPreview))
+            if (canDispute) {
+                add(Triple(CallTagIcons.Edit, "Ajukan koreksi", onDisputeThisPhone))
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+            secondaryTiles.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                ) {
+                    pair.forEach { (icon, label, action) ->
+                        QuickActionTile(
+                            icon = icon,
+                            label = label,
+                            onClick = action,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    result.recentReports.forEach { rep ->
-                        ReportNote(tag = rep.tagName, callType = friendlyCallType(rep.callType), comment = rep.comment)
-                    }
+                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -1124,10 +1512,10 @@ private fun CallerProfileResultCard(
 
 @Composable
 private fun TagChip(text: String, fg: Color, bg: Color) {
-    Surface(shape = RoundedCornerShape(CallTagRadius.sm), color = bg) {
+    Surface(shape = RoundedCornerShape(CallTagRadius.pill), color = bg) {
         Text(
             text = text,
-            modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
+            modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = 6.dp),
             color = fg,
             fontSize = CallTagType.label,
             fontWeight = FontWeight.Bold
@@ -1221,25 +1609,39 @@ private fun EmptyHistoryCard() {
     val colors = CallTagDesign.colors
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CallTagRadius.md),
+        shape = RoundedCornerShape(CallTagRadius.lg),
         color = colors.surfaceCard,
         border = BorderStroke(1.dp, colors.borderSubtle)
     ) {
-        Column(
-            modifier = Modifier.padding(CallTagSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+        Row(
+            modifier = Modifier.padding(CallTagSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.md)
         ) {
-            Text(
-                text = "Belum ada riwayat",
-                color = colors.textPrimary,
-                fontSize = CallTagType.body,
-                fontWeight = FontWeight.Bold
+            TonalIconBox(
+                icon = CallTagIcons.History,
+                tint = colors.brandPrimary,
+                containerColor = colors.brandContainer,
+                size = 52.dp,
+                iconSize = 24.dp,
+                radius = CallTagRadius.pill
             )
-            Text(
-                text = "Panggilan asing yang tersaring akan muncul di sini.",
-                color = colors.textSecondary,
-                fontSize = CallTagType.bodySmall
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Belum ada riwayat",
+                    color = colors.textPrimary,
+                    fontSize = CallTagType.subtitle,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Panggilan asing yang tersaring akan muncul di sini.",
+                    color = colors.textSecondary,
+                    fontSize = CallTagType.bodySmall
+                )
+            }
         }
     }
 }
@@ -1264,7 +1666,7 @@ private fun SectionHeader(title: String, meta: String?) {
             Text(
                 text = meta,
                 color = colors.textSecondary,
-                fontSize = CallTagType.caption
+                fontSize = CallTagType.label
             )
         }
     }
@@ -1356,18 +1758,11 @@ private fun RecentCallRowCard(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(CallTagRadius.pill),
-                    color = containerColor
-                ) {
-                    Text(
-                        text = statusLabel,
-                        modifier = Modifier.padding(horizontal = CallTagSpacing.xs, vertical = 3.dp),
-                        color = badgeColor,
-                        fontSize = CallTagType.caption,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                StatusPill(
+                    text = statusLabel,
+                    fg = badgeColor,
+                    bg = containerColor
+                )
                 Text(
                     text = timeFormatted,
                     color = colors.textSecondary,

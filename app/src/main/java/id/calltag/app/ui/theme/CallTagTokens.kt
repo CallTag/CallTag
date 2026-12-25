@@ -51,11 +51,17 @@ object CallTagRadius {
     /** 8dp — kotak kecil (thumbnail, kotak ikon). */
     val sm: Dp = 8.dp
 
+    /** 10dp — wadah ikon tonal pada kartu & daftar menu. */
+    val iconBox: Dp = 10.dp
+
     /** 12dp — kartu input, tombol. */
     val md: Dp = 12.dp
 
     /** 16dp — kartu konten utama. */
     val lg: Dp = 16.dp
+
+    /** 20dp — kartu hero utama & dialog modal. */
+    val xl: Dp = 20.dp
 
     /** 999dp — pil penuh untuk chip dan badge. */
     val pill: Dp = 999.dp

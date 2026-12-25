@@ -21,31 +21,41 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,29 +63,36 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.calltag.app.data.remote.dto.OfficialChannelDto
 import id.calltag.app.data.remote.dto.ScamCategories
-import id.calltag.app.ui.components.ScreenIntro
 import id.calltag.app.ui.components.AccountAccessGate
+import id.calltag.app.ui.components.CallTagIcons
+import id.calltag.app.ui.components.ScreenIntro
+import id.calltag.app.ui.components.TonalIconBox
 import id.calltag.app.ui.theme.CallTagDesign
 import id.calltag.app.ui.theme.CallTagRadius
 import id.calltag.app.ui.theme.CallTagSpacing
@@ -183,16 +200,15 @@ fun ReportAndHubScreen(
             .fillMaxSize()
             .background(colors.backgroundPrimary)
     ) {
-        // Segmented Pill Bar yang Bersih & Modern
+        // Segmented Pill Bar modern dengan label rapi tanpa terpotong.
         Surface(
-            color = colors.surfaceCard,
-            border = BorderStroke(1.dp, colors.borderSubtle)
+            color = colors.backgroundPrimary
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = CallTagSpacing.md, vertical = CallTagSpacing.xs)
-                    .background(colors.surfaceSubtle, RoundedCornerShape(CallTagRadius.md))
+                    .background(colors.surfaceSubtle, RoundedCornerShape(CallTagRadius.pill))
                     .padding(CallTagSpacing.xxs)
                     .selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
@@ -200,13 +216,13 @@ fun ReportAndHubScreen(
                 subTabs.forEachIndexed { index, title ->
                     val isSelected = selectedSubTab == index
                     val bg = if (isSelected) colors.surfaceCard else Color.Transparent
-                    val fg = if (isSelected) colors.brandPrimary else colors.textSecondary
+                    val fg = if (isSelected) colors.textPrimary else colors.textSecondary
 
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = CallTagTouch.action)
-                            .clip(RoundedCornerShape(CallTagRadius.md))
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(CallTagRadius.pill))
                             .background(bg)
                             .selectable(selected = isSelected, role = Role.Tab, onClick = { selectedSubTab = index })
                             .padding(horizontal = CallTagSpacing.xxs, vertical = CallTagSpacing.xs),
@@ -217,7 +233,9 @@ fun ReportAndHubScreen(
                             color = fg,
                             fontSize = CallTagType.label,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -289,51 +307,136 @@ private fun AddTagReportSubScreen(
             )
         }
         item {
-            ReportFormSection(title = "Jenis #Tag") {
-                listOf(false to "Laporkan Gangguan/Penipuan", true to "Beri #Tag Info Umum").forEach { (info, title) ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action)
-                            .selectable(
-                                selected = isInfoTag == info,
-                                enabled = canEditEvidence,
-                                role = Role.RadioButton,
-                                onClick = { onInfoTagChange(info) }
-                            ),
-                        shape = RoundedCornerShape(CallTagRadius.md),
-                        color = if (isInfoTag == info) colors.brandContainer else colors.surfaceSubtle
-                    ) {
-                        Row(Modifier.padding(CallTagSpacing.sm), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                            RadioButton(selected = isInfoTag == info, onClick = null)
-                            Text(title, color = colors.textPrimary, fontSize = CallTagType.body, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surfaceSubtle, RoundedCornerShape(CallTagRadius.pill))
+                        .padding(CallTagSpacing.xxs)
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+                ) {
+                    listOf(
+                        Triple(false, "Laporkan Gangguan/\nPenipuan", Icons.Default.Warning),
+                        Triple(true, "Beri #Tag\nInfo Umum", CallTagIcons.Tag)
+                    ).forEach { (info, label, icon) ->
+                        val selected = isInfoTag == info
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(CallTagRadius.pill))
+                                .selectable(
+                                    selected = selected,
+                                    enabled = canEditEvidence,
+                                    role = Role.RadioButton,
+                                    onClick = { onInfoTagChange(info) }
+                                ),
+                            shape = RoundedCornerShape(CallTagRadius.pill),
+                            color = if (selected) colors.brandSolid else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = CallTagSpacing.xs, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) colors.onBrand else colors.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    color = if (selected) colors.onBrand else colors.textPrimary,
+                                    fontSize = CallTagType.caption,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 14.sp
+                                )
+                            }
                         }
                     }
                 }
-                if (isInfoTag) Text("Tag layanan/peran tidak menaikkan skor spam. Hindari nama pribadi, nomor rekening, dan isi buku kontak.",
-                    color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+                if (isInfoTag) {
+                    Text(
+                        "Tag layanan/peran tidak menaikkan skor spam. Hindari nama pribadi, nomor rekening, dan isi buku kontak.",
+                        color = colors.textSecondary,
+                        fontSize = CallTagType.bodySmall
+                    )
+                }
             }
         }
         item {
             ReportFormSection(title = "Nomor yang diberi #Tag") {
-                OutlinedTextField(
-                    value = phoneInput,
-                    onValueChange = onPhoneChange,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(CallTagRadius.md),
-                    textStyle = CallTagDesign.monoStyle(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    ),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    label = { Text("Nomor telepon") },
-                    placeholder = { Text("Contoh: 081299887766") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.brandPrimary,
-                        unfocusedBorderColor = colors.borderSubtle
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                ) {
+                    OutlinedTextField(
+                        value = phoneInput,
+                        onValueChange = onPhoneChange,
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        shape = RoundedCornerShape(CallTagRadius.md),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Call,
+                                contentDescription = null,
+                                tint = colors.brandPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        textStyle = CallTagDesign.monoStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        ),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        label = { Text("Nomor telepon") },
+                        placeholder = { Text("08xx / +628xx") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.brandPrimary,
+                            unfocusedBorderColor = colors.borderSubtle,
+                            focusedContainerColor = colors.surfaceSubtle,
+                            unfocusedContainerColor = colors.surfaceSubtle
+                        )
                     )
-                )
+                    Surface(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val pasted = clipboard?.primaryClip
+                                ?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)
+                                ?.coerceToText(context)
+                                ?.toString()
+                                ?.lineSequence()
+                                ?.firstOrNull()
+                                ?.trim()
+                                .orEmpty()
+                                .take(32)
+                            if (pasted.isBlank()) {
+                                Toast.makeText(context, "Clipboard kosong.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                onPhoneChange(pasted)
+                            }
+                        },
+                        shape = RoundedCornerShape(CallTagRadius.md),
+                        color = colors.brandContainer,
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = CallTagIcons.Paste,
+                                contentDescription = "Tempel nomor",
+                                tint = colors.brandPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
                 val unmaskedLogs = recentLogs.filter { !it.phoneE164.contains('*') }.take(4)
                 if (unmaskedLogs.isNotEmpty()) {
                     Text(
@@ -381,45 +484,103 @@ private fun AddTagReportSubScreen(
                     modifier = Modifier.selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                 ) {
-                    SCAM_CATEGORY_CHOICES.forEach { option ->
-                        val selected = selectedCategory == option.code
-                        Surface(
+                    SCAM_CATEGORY_CHOICES.chunked(2).forEach { pair ->
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = CallTagTouch.action)
-                                .clip(RoundedCornerShape(CallTagRadius.md))
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = { selectedCategory = option.code }
-                                ),
-                            shape = RoundedCornerShape(CallTagRadius.md),
-                            color = if (selected) colors.brandContainer else colors.surfaceCard,
-                            border = BorderStroke(1.dp, if (selected) colors.brandPrimary else colors.borderSubtle)
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(CallTagSpacing.sm),
-                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(selected = selected, onClick = null)
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+                            pair.forEach { option ->
+                                val selected = selectedCategory == option.code
+                                val optionIcon = when (option.code) {
+                                    "APK_SNIFFING" -> CallTagIcons.FileWarning
+                                    "PINJOL_DC" -> CallTagIcons.Banknote
+                                    "IMPERSONATION" -> CallTagIcons.Building
+                                    "JUDOL" -> CallTagIcons.Ban
+                                    "SOCIAL_ENG" -> CallTagIcons.ShieldOff
+                                    else -> CallTagIcons.Megaphone
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
                                 ) {
-                                    Text(
-                                        text = option.title,
-                                        color = if (selected) colors.brandPrimary else colors.textPrimary,
-                                        fontSize = CallTagType.body,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = option.example,
-                                        color = colors.textSecondary,
-                                        fontSize = CallTagType.bodySmall
-                                    )
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .heightIn(min = 84.dp)
+                                            .clip(RoundedCornerShape(CallTagRadius.lg))
+                                            .selectable(
+                                                selected = selected,
+                                                role = Role.RadioButton,
+                                                onClick = { selectedCategory = option.code }
+                                            ),
+                                        shape = RoundedCornerShape(CallTagRadius.lg),
+                                        color = if (selected) colors.brandContainer else colors.surfaceCard,
+                                        border = BorderStroke(
+                                            if (selected) 2.dp else 1.dp,
+                                            if (selected) colors.brandPrimary else colors.borderSubtle
+                                        )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(CallTagSpacing.sm),
+                                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            TonalIconBox(
+                                                icon = optionIcon,
+                                                tint = colors.brandPrimary,
+                                                containerColor = if (selected) colors.surfaceCard else colors.brandContainer,
+                                                size = 34.dp,
+                                                iconSize = 17.dp,
+                                                radius = CallTagRadius.sm
+                                            )
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = option.title,
+                                                    color = colors.textPrimary,
+                                                    fontSize = CallTagType.label,
+                                                    fontWeight = FontWeight.Bold,
+                                                    lineHeight = 15.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = option.example,
+                                                    color = colors.textSecondary,
+                                                    fontSize = CallTagType.caption,
+                                                    lineHeight = 13.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.brandSolid),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = CallTagIcons.Check,
+                                                contentDescription = null,
+                                                tint = colors.onBrand,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -440,24 +601,40 @@ private fun AddTagReportSubScreen(
                     ) {
                         CALL_CHANNEL_CHOICES.forEach { (code, label) ->
                             val selected = callType == code
+                            val chIcon = when (code) {
+                                "CELLULAR_CALL" -> Icons.Default.Call
+                                "WHATSAPP_CALL" -> CallTagIcons.MessageCircle
+                                else -> CallTagIcons.Smartphone
+                            }
                             Surface(
                                 modifier = Modifier
-                                    .heightIn(min = CallTagTouch.action)
-                                    .clip(RoundedCornerShape(CallTagRadius.md))
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(CallTagRadius.pill))
                                     .selectable(selected = selected, role = Role.RadioButton, onClick = { callType = code }),
-                                shape = RoundedCornerShape(CallTagRadius.md),
-                                color = if (selected) colors.brandSolid else colors.surfaceSubtle,
-                                border = BorderStroke(1.dp, if (selected) colors.brandSolid else colors.borderSubtle)
+                                shape = RoundedCornerShape(CallTagRadius.pill),
+                                color = if (selected) colors.brandContainer else colors.surfaceCard,
+                                border = BorderStroke(
+                                    if (selected) 1.5.dp else 1.dp,
+                                    if (selected) colors.brandPrimary else colors.borderSubtle
+                                )
                             ) {
-                                Box(
-                                    modifier = Modifier.padding(CallTagSpacing.sm),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
+                                    Icon(
+                                        imageVector = chIcon,
+                                        contentDescription = null,
+                                        tint = if (selected) colors.brandPrimary else colors.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
                                     Text(
                                         text = label,
-                                        color = if (selected) colors.onBrand else colors.textPrimary,
-                                        fontSize = CallTagType.bodySmall,
-                                        fontWeight = FontWeight.SemiBold
+                                        color = if (selected) colors.brandPrimary else colors.textPrimary,
+                                        fontSize = CallTagType.label,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -501,24 +678,28 @@ private fun AddTagReportSubScreen(
                             ).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
                         },
                         enabled = canEditEvidence,
-                        modifier = Modifier.heightIn(min = CallTagTouch.action)
+                        shape = RoundedCornerShape(CallTagRadius.pill),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
+                        Icon(
+                            imageVector = CallTagIcons.Calendar,
+                            contentDescription = null,
+                            tint = colors.brandPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(evidence.occurredOn?.format(REPORT_DATE_FORMAT) ?: "Pilih tanggal kejadian")
                     }
                     if (evidence.occurredOn != null) {
                         OutlinedButton(
                             onClick = { viewModel.setReportOccurredOn(null) },
                             enabled = canEditEvidence,
-                            modifier = Modifier.heightIn(min = CallTagTouch.action)
+                            shape = RoundedCornerShape(CallTagRadius.pill),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) { Text("Hapus tanggal") }
                     }
                 }
 
-                Text(
-                    "Gambar hanya untuk moderator. Tutupi OTP, nomor rekening, dan data pribadi sebelum melampirkan tangkapan layar.",
-                    color = colors.textSecondary,
-                    fontSize = CallTagType.bodySmall
-                )
                 evidence.image?.let { image ->
                     Image(
                         bitmap = image.preview.asImageBitmap(),
@@ -535,19 +716,65 @@ private fun AddTagReportSubScreen(
                 evidence.imageError?.let { error ->
                     Text(error, color = colors.dangerScam, fontSize = CallTagType.bodySmall)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                    OutlinedButton(
-                        onClick = { evidencePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        enabled = canEditEvidence && !evidence.isLoadingImage,
-                        modifier = Modifier.heightIn(min = CallTagTouch.action)
-                    ) { Text(if (evidence.image == null) "Pilih satu gambar" else "Ganti gambar") }
-                    if (evidence.image != null) {
-                        OutlinedButton(
-                            onClick = viewModel::removeReportEvidenceImage,
-                            enabled = canEditEvidence,
-                            modifier = Modifier.heightIn(min = CallTagTouch.action)
-                        ) { Text("Hapus gambar") }
+
+                // Drop-zone unggah foto bergaris putus-putus.
+                val dashColor = colors.borderStrong
+                Surface(
+                    onClick = {
+                        if (canEditEvidence && !evidence.isLoadingImage) {
+                            evidencePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                    },
+                    enabled = canEditEvidence && !evidence.isLoadingImage,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            drawRoundRect(
+                                color = dashColor,
+                                cornerRadius = CornerRadius(CallTagRadius.md.toPx(), CallTagRadius.md.toPx()),
+                                style = Stroke(
+                                    width = 1.5.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                                )
+                            )
+                        },
+                    shape = RoundedCornerShape(CallTagRadius.md),
+                    color = colors.surfaceSubtle
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(CallTagSpacing.md),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                    ) {
+                        TonalIconBox(
+                            icon = CallTagIcons.ImagePhoto,
+                            tint = colors.brandPrimary,
+                            containerColor = colors.brandContainer,
+                            size = 42.dp,
+                            iconSize = 20.dp
+                        )
+                        Text(
+                            text = if (evidence.image == null) "Pilih satu gambar" else "Ganti gambar",
+                            color = colors.textPrimary,
+                            fontSize = CallTagType.body,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Gambar hanya untuk moderator. Tutupi OTP, nomor rekening, dan data pribadi sebelum melampirkan.",
+                            color = colors.textSecondary,
+                            fontSize = CallTagType.caption,
+                            textAlign = TextAlign.Center
+                        )
                     }
+                }
+                if (evidence.image != null) {
+                    OutlinedButton(
+                        onClick = viewModel::removeReportEvidenceImage,
+                        enabled = canEditEvidence,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Hapus gambar", color = colors.dangerScam) }
                 }
             }
         }
@@ -568,6 +795,12 @@ private fun AddTagReportSubScreen(
                 shape = RoundedCornerShape(CallTagRadius.md),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.brandSolid, contentColor = colors.onBrand)
             ) {
+                Icon(
+                    imageVector = if (isInfoTag) CallTagIcons.Tag else CallTagIcons.Flag,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(CallTagSpacing.xs))
                 Text(if (isInfoTag) "Simpan #Tag Info" else "Simpan #Tag & laporkan", fontSize = CallTagType.subtitle, fontWeight = FontWeight.Bold)
             }
         }
@@ -840,13 +1073,26 @@ private fun OfficialChannelCard(
             modifier = Modifier.padding(CallTagSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+            ) {
+                TonalIconBox(
+                    icon = CallTagIcons.Building,
+                    tint = colors.brandPrimary,
+                    containerColor = colors.brandContainer,
+                    size = 40.dp,
+                    iconSize = 20.dp
+                )
                 Text(
                     text = channel.authorityName,
                     color = colors.brandPrimary,
                     fontSize = CallTagType.label,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
                 Text(
                     text = channel.title,
                     color = colors.textPrimary,
@@ -865,9 +1111,9 @@ private fun OfficialChannelCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.backgroundPrimary, RoundedCornerShape(CallTagRadius.md))
+                        .background(colors.surfaceSubtle, RoundedCornerShape(CallTagRadius.md))
                         .padding(CallTagSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+                    verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                 ) {
                     Text(
                         text = "Siapkan Bukti Berikut:",
@@ -876,11 +1122,32 @@ private fun OfficialChannelCard(
                         fontWeight = FontWeight.Bold
                     )
                     channel.requiredEvidenceChecklist.forEach { item ->
-                        Text(
-                            text = "• $item",
-                            color = colors.textSecondary,
-                            fontSize = CallTagType.label
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.brandContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = CallTagIcons.Check,
+                                    contentDescription = null,
+                                    tint = colors.brandPrimary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                            Text(
+                                text = item,
+                                color = colors.textSecondary,
+                                fontSize = CallTagType.label,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -900,6 +1167,12 @@ private fun OfficialChannelCard(
                         contentColor = colors.onBrand
                     )
                 ) {
+                    Icon(
+                        imageVector = CallTagIcons.ExternalLink,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(CallTagSpacing.xs))
                     Text(
                         text = "Buka Portal",
                         fontSize = CallTagType.bodySmall,
@@ -992,13 +1265,92 @@ internal fun NumberDisputeScreen(
             }
             when (page) {
                 DisputePage.Overview -> item {
-                    SettingsMenu {
-                        SettingsMenuRow(DisputePage.Submit.title, "Laporkan #Tag yang keliru pada nomor Anda") {
-                            page = DisputePage.Submit
+                    Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
+                        Text(
+                            text = "Salah ditandai? Ajukan atau lacak koreksinya.",
+                            color = colors.textSecondary,
+                            fontSize = CallTagType.body
+                        )
+                        Surface(
+                            onClick = { page = DisputePage.Submit },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(CallTagRadius.lg),
+                            color = colors.surfaceCard,
+                            border = BorderStroke(1.dp, colors.borderSubtle)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(CallTagSpacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                            ) {
+                                TonalIconBox(
+                                    icon = CallTagIcons.Edit,
+                                    tint = colors.brandPrimary,
+                                    containerColor = colors.brandContainer,
+                                    size = 44.dp,
+                                    iconSize = 20.dp
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(DisputePage.Submit.title, color = colors.textPrimary, fontSize = CallTagType.subtitle, fontWeight = FontWeight.Bold)
+                                    Text("Laporkan #Tag yang keliru pada nomor Anda", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textSecondary)
+                            }
                         }
-                        HorizontalDivider(color = colors.borderSubtle)
-                        SettingsMenuRow(DisputePage.Track.title, "Cek status dengan ID sanggahan") {
-                            page = DisputePage.Track
+                        Surface(
+                            onClick = { page = DisputePage.Track },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(CallTagRadius.lg),
+                            color = colors.surfaceCard,
+                            border = BorderStroke(1.dp, colors.borderSubtle)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(CallTagSpacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                            ) {
+                                TonalIconBox(
+                                    icon = CallTagIcons.Clock,
+                                    tint = colors.brandPrimary,
+                                    containerColor = colors.brandContainer,
+                                    size = 44.dp,
+                                    iconSize = 20.dp
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(DisputePage.Track.title, color = colors.textPrimary, fontSize = CallTagType.subtitle, fontWeight = FontWeight.Bold)
+                                    Text("Cek status dengan ID sanggahan", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textSecondary)
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(CallTagRadius.md),
+                            color = colors.brandContainer
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(CallTagSpacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = CallTagIcons.ShieldCheck,
+                                    contentDescription = null,
+                                    tint = colors.brandPrimary,
+                                    modifier = Modifier.size(18.dp).padding(top = 1.dp)
+                                )
+                                Text(
+                                    text = "Pemilik nomor yang salah ditandai berhak mengajukan koreksi. Setiap pengajuan ditinjau oleh moderator.",
+                                    color = colors.textPrimary,
+                                    fontSize = CallTagType.bodySmall
+                                )
+                            }
                         }
                     }
                 }

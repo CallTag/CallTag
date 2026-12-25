@@ -20,21 +20,31 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.calltag.app.ui.components.CallTagIcons
+import id.calltag.app.ui.components.SettingsGroupHeader
+import id.calltag.app.ui.components.StatusPill
+import id.calltag.app.ui.components.TonalIconBox
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -226,65 +236,183 @@ fun AccountSettingsScreen(
             when (page) {
                 AccountPage.Overview -> {
                     item {
-                        AccountSection(if (loggedIn) displayName.ifBlank { "Akun aktif" } else "Belum masuk") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(CallTagRadius.lg),
+                            color = colors.surfaceCard,
+                            border = BorderStroke(1.dp, colors.borderSubtle)
+                        ) {
                             if (loggedIn) {
-                                SettingsMenuRow(AccountPage.Profile.title) { page = AccountPage.Profile }
+                                val resolvedName = displayName.ifBlank { "Akun aktif" }
+                                val initials = CallTagDesign.callerInitials(resolvedName, "CLEAN")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(CallTagSpacing.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(50.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.brandSolid),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = initials,
+                                            color = colors.onBrand,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = resolvedName,
+                                            color = colors.textPrimary,
+                                            fontSize = CallTagType.title,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                        StatusPill(
+                                            text = "Terhubung Google",
+                                            fg = colors.brandPrimary,
+                                            bg = colors.brandContainer,
+                                            icon = CallTagIcons.Check
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = { page = AccountPage.Profile },
+                                        shape = RoundedCornerShape(CallTagRadius.pill),
+                                        color = colors.surfaceCard,
+                                        border = BorderStroke(1.dp, colors.borderStrong)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text("Profil", color = colors.textPrimary, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
+                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
                             } else {
-                                AccountBody("Masuk untuk mengirim #Tag dan mengelola pengecualian.")
-                                AccountButton(
-                                    text = if (profile is UiLoadState.Loading) "Sedang masuk…" else "Masuk dengan Google",
-                                    enabled = !choosingGoogleAccount && profile !is UiLoadState.Loading,
-                                    onClick = ::signInWithGoogle
-                                )
-                                (googleError ?: (profile as? UiLoadState.Error)?.message)?.let { AccountBody(it) }
+                                Column(
+                                    modifier = Modifier.padding(CallTagSpacing.md),
+                                    verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                                ) {
+                                    Text("Belum masuk", color = colors.textPrimary, fontSize = CallTagType.title, fontWeight = FontWeight.Bold)
+                                    AccountBody("Masuk untuk mengirim #Tag dan mengelola pengecualian.")
+                                    AccountButton(
+                                        text = if (profile is UiLoadState.Loading) "Sedang masuk…" else "Masuk dengan Google",
+                                        enabled = !choosingGoogleAccount && profile !is UiLoadState.Loading,
+                                        onClick = ::signInWithGoogle
+                                    )
+                                    (googleError ?: (profile as? UiLoadState.Error)?.message)?.let { AccountBody(it) }
+                                    message?.takeIf { profile !is UiLoadState.Error }?.let { AccountBody(it) }
+                                }
                             }
-                            message?.takeIf { !loggedIn && profile !is UiLoadState.Error }?.let { AccountBody(it) }
                         }
                     }
                     item {
-                        SettingsMenu {
-                            SettingsMenuRow(
-                                AccountPage.ContactSync.title,
-                                if (contactSyncAuto) "$lastSyncCount tag aktif · Sinkron otomatis harian" else "Nonaktif"
-                            ) { page = AccountPage.ContactSync }
-                            HorizontalDivider(color = colors.borderSubtle)
-                            SettingsMenuRow(AccountPage.Permissions.title, if (role) "Caller ID aktif" else "Caller ID belum aktif") {
-                                page = AccountPage.Permissions
+                        Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                            SettingsGroupHeader("Perlindungan & Data")
+                            SettingsMenu {
+                                SettingsMenuRow(
+                                    title = AccountPage.ContactSync.title,
+                                    summary = if (contactSyncAuto) "$lastSyncCount tag aktif · Sinkron otomatis harian" else null,
+                                    leadingIcon = CallTagIcons.Users,
+                                    badgeText = if (contactSyncAuto) "Aktif" else "Nonaktif",
+                                    badgeFg = if (contactSyncAuto) colors.brandPrimary else colors.textSecondary,
+                                    badgeBg = if (contactSyncAuto) colors.brandContainer else colors.surfaceSubtle,
+                                    onClick = { page = AccountPage.ContactSync }
+                                )
+                                HorizontalDivider(color = colors.borderSubtle)
+                                SettingsMenuRow(
+                                    title = AccountPage.Permissions.title,
+                                    leadingIcon = CallTagIcons.Shield,
+                                    badgeText = if (role) "Caller ID aktif" else "Belum aktif",
+                                    badgeFg = if (role) colors.brandPrimary else colors.suspiciousAmber,
+                                    badgeBg = if (role) colors.brandContainer else colors.suspiciousAmberContainer,
+                                    onClick = { page = AccountPage.Permissions }
+                                )
+                                HorizontalDivider(color = colors.borderSubtle)
+                                SettingsMenuRow(
+                                    title = AccountPage.Exceptions.title,
+                                    leadingIcon = CallTagIcons.UserCheck,
+                                    onClick = { page = AccountPage.Exceptions }
+                                )
+                                HorizontalDivider(color = colors.borderSubtle)
+                                SettingsMenuRow(
+                                    title = AccountPage.Appearance.title,
+                                    leadingIcon = CallTagIcons.Palette,
+                                    onClick = { page = AccountPage.Appearance }
+                                )
                             }
-                            HorizontalDivider(color = colors.borderSubtle)
-                            SettingsMenuRow(AccountPage.Exceptions.title) { page = AccountPage.Exceptions }
-                            HorizontalDivider(color = colors.borderSubtle)
-                            SettingsMenuRow(AccountPage.Appearance.title) { page = AccountPage.Appearance }
-                            HorizontalDivider(color = colors.borderSubtle)
-                            SettingsMenuRow("Panduan Penggunaan (Tutorial Singkat)") { showTutorialDialog = true }
-                            HorizontalDivider(color = colors.borderSubtle)
-                            SettingsMenuRow(
-                                "Ajak Teman & Keluarga Pakai CallTag",
-                                "Bagikan link unduh ke WhatsApp atau teman"
-                            ) { shareCallTagInvite(context) }
-                            HorizontalDivider(color = colors.borderSubtle)
-                            SettingsMenuRow(
-                                "Kirim Feedback & Evaluasi",
-                                "Beri rating & masukan untuk laporan CallTag"
-                            ) {
-                                viewModel.resetFeedbackSubmissionState()
-                                page = AccountPage.Feedback
+                        }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                            SettingsGroupHeader("Bantuan & Komunitas")
+                            SettingsMenu {
+                                SettingsMenuRow(
+                                    title = "Panduan Penggunaan (Tutorial Singkat)",
+                                    leadingIcon = CallTagIcons.BookOpen,
+                                    onClick = { showTutorialDialog = true }
+                                )
+                                HorizontalDivider(color = colors.borderSubtle)
+                                SettingsMenuRow(
+                                    title = "Ajak Teman & Keluarga Pakai CallTag",
+                                    summary = "Bagikan link unduh ke WhatsApp atau teman",
+                                    leadingIcon = CallTagIcons.Share2,
+                                    onClick = { shareCallTagInvite(context) }
+                                )
+                                HorizontalDivider(color = colors.borderSubtle)
+                                SettingsMenuRow(
+                                    title = "Kirim Feedback & Evaluasi",
+                                    summary = "Beri rating & masukan untuk laporan CallTag",
+                                    leadingIcon = CallTagIcons.MessageCircle,
+                                    onClick = {
+                                        viewModel.resetFeedbackSubmissionState()
+                                        page = AccountPage.Feedback
+                                    }
+                                )
+                                HorizontalDivider(color = colors.borderSubtle)
+                                SettingsMenuRow(
+                                    title = AccountPage.Help.title,
+                                    leadingIcon = CallTagIcons.Building,
+                                    onClick = { page = AccountPage.Help }
+                                )
                             }
-                            HorizontalDivider(color = colors.borderSubtle)
-                            val installedVersion = AppUpdatePolicy.normalizeVersion(BuildConfig.VERSION_NAME)
-                                .ifEmpty { BuildConfig.VERSION_NAME }
-                            val updateSubtitle = when (val st = updateCheckStatus) {
-                                UpdateCheckStatus.Checking -> "Memeriksa pembaruan…"
-                                is UpdateCheckStatus.Available -> "Tersedia ${st.info.tagName} · Ketuk untuk unduh"
-                                is UpdateCheckStatus.UpToDate -> "Versi v${st.currentVersion} · Sudah terbaru"
-                                is UpdateCheckStatus.Error -> st.message
-                                UpdateCheckStatus.Idle -> "Versi v$installedVersion · Ketuk untuk memeriksa"
+                        }
+                    }
+                    item {
+                        val installedVersion = AppUpdatePolicy.normalizeVersion(BuildConfig.VERSION_NAME)
+                            .ifEmpty { BuildConfig.VERSION_NAME }
+                        val updateSubtitle = when (val st = updateCheckStatus) {
+                            UpdateCheckStatus.Checking -> "Memeriksa pembaruan…"
+                            is UpdateCheckStatus.Available -> "Tersedia ${st.info.tagName} · Ketuk untuk unduh"
+                            is UpdateCheckStatus.UpToDate -> "Sudah terbaru"
+                            is UpdateCheckStatus.Error -> st.message
+                            UpdateCheckStatus.Idle -> "Ketuk untuk memeriksa"
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
+                            SettingsGroupHeader("Aplikasi")
+                            SettingsMenu {
+                                SettingsMenuRow(
+                                    title = "Pembaruan Aplikasi",
+                                    summary = updateSubtitle,
+                                    leadingIcon = CallTagIcons.Download,
+                                    badgeText = "v$installedVersion",
+                                    badgeFg = colors.brandPrimary,
+                                    badgeBg = colors.brandContainer,
+                                    badgeMonospace = true,
+                                    onClick = { viewModel.checkForAppUpdate(manual = true) }
+                                )
                             }
-                            SettingsMenuRow("Pembaruan Aplikasi", updateSubtitle) {
-                                viewModel.checkForAppUpdate(manual = true)
-                            }
-                            HorizontalDivider(color = colors.borderSubtle)
-                            SettingsMenuRow(AccountPage.Help.title) { page = AccountPage.Help }
                         }
                     }
                 }
@@ -554,19 +682,28 @@ fun AccountSettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                             ) {
                                 (1..5).forEach { star ->
-                                    val selected = star <= feedbackRating
+                                    val selected = star == feedbackRating
+                                    val filled = star <= feedbackRating
                                     OutlinedButton(
                                         onClick = { feedbackRating = star },
                                         modifier = Modifier.weight(1f).heightIn(min = CallTagTouch.compact),
                                         contentPadding = PaddingValues(0.dp),
                                         shape = RoundedCornerShape(CallTagRadius.md),
-                                        border = BorderStroke(1.dp, if (selected) colors.brandPrimary else colors.borderSubtle),
+                                        border = BorderStroke(1.dp, if (filled) colors.brandPrimary else colors.borderSubtle),
                                         colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = if (selected) colors.brandPrimary.copy(alpha = 0.12f) else colors.surfaceCard,
-                                            contentColor = if (selected) colors.brandPrimary else colors.textSecondary
+                                            containerColor = when {
+                                                selected -> colors.brandSolid
+                                                filled -> colors.brandContainer
+                                                else -> colors.surfaceCard
+                                            },
+                                            contentColor = when {
+                                                selected -> colors.onBrand
+                                                filled -> colors.brandPrimary
+                                                else -> colors.textSecondary
+                                            }
                                         )
                                     ) {
-                                        Text(if (selected) "★$star" else "☆$star", fontWeight = FontWeight.Bold)
+                                        Text(if (filled) "★$star" else "☆$star", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -619,38 +756,72 @@ fun AccountSettingsScreen(
                                 fontSize = CallTagType.bodySmall
                             )
 
-                            Row(
+                            Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                shape = RoundedCornerShape(CallTagRadius.md),
+                                color = colors.surfaceSubtle
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Kirim sebagai Anonim", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        if (sendAnonymous) "Nama Anda disembunyikan sebagai Anonim"
-                                        else if (loggedIn) "Menampilkan nama akun: $displayName"
-                                        else "Terkirim sebagai Pengguna Tamu",
-                                        color = colors.textSecondary,
-                                        fontSize = CallTagType.bodySmall
-                                    )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xs),
+                                    verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TonalIconBox(
+                                            icon = Icons.Default.Person,
+                                            tint = colors.brandPrimary,
+                                            containerColor = colors.brandContainer,
+                                            size = 34.dp,
+                                            iconSize = 18.dp,
+                                            radius = CallTagRadius.sm
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Kirim sebagai Anonim", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                if (sendAnonymous) "Nama Anda disembunyikan sebagai Anonim"
+                                                else if (loggedIn) "Menampilkan nama akun: $displayName"
+                                                else "Terkirim sebagai Pengguna Tamu",
+                                                color = colors.textSecondary,
+                                                fontSize = CallTagType.caption
+                                            )
+                                        }
+                                        Switch(
+                                            checked = sendAnonymous,
+                                            onCheckedChange = { sendAnonymous = it },
+                                            colors = SwitchDefaults.colors(checkedThumbColor = colors.onBrand, checkedTrackColor = colors.brandSolid)
+                                        )
+                                    }
+                                    HorizontalDivider(color = colors.borderSubtle)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TonalIconBox(
+                                            icon = CallTagIcons.Smartphone,
+                                            tint = colors.brandPrimary,
+                                            containerColor = colors.brandContainer,
+                                            size = 34.dp,
+                                            iconSize = 18.dp,
+                                            radius = CallTagRadius.sm
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Sertakan info perangkat", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                "CallTag ${BuildConfig.VERSION_NAME} · ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
+                                                style = CallTagDesign.monoStyle(fontSize = 11.sp, fontWeight = FontWeight.Normal, color = colors.textSecondary)
+                                            )
+                                        }
+                                        Switch(
+                                            checked = includeDeviceInfo,
+                                            onCheckedChange = { includeDeviceInfo = it },
+                                            colors = SwitchDefaults.colors(checkedThumbColor = colors.onBrand, checkedTrackColor = colors.brandSolid)
+                                        )
+                                    }
                                 }
-                                Switch(checked = sendAnonymous, onCheckedChange = { sendAnonymous = it })
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Sertakan info perangkat", color = colors.textPrimary, fontSize = CallTagType.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "CallTag ${BuildConfig.VERSION_NAME} · ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
-                                        color = colors.textSecondary,
-                                        fontSize = CallTagType.bodySmall
-                                    )
-                                }
-                                Switch(checked = includeDeviceInfo, onCheckedChange = { includeDeviceInfo = it })
                             }
 
                             (feedbackState as? UiLoadState.Error)?.let { err ->
@@ -691,25 +862,73 @@ fun AccountSettingsScreen(
                             }
                         }
 
-                        AccountSection("Cadangan Offline (Salin / Bagikan Manual)") {
-                            AccountBody("Jika sedang tidak ada internet, Anda tetap dapat menyalin template diagnostik yang aman tanpa data sensitif.")
-                            AccountButton(if (copied) "Template tersalin" else "Salin template", outlined = true) {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                if (clipboard != null) {
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Feedback CallTag", feedbackTemplate))
-                                    copied = true
-                                } else {
-                                    Toast.makeText(context, "Clipboard tidak tersedia di perangkat ini.", Toast.LENGTH_SHORT).show()
+                        Surface(
+                            color = colors.surfaceCard,
+                            shape = RoundedCornerShape(CallTagRadius.lg),
+                            border = BorderStroke(1.dp, colors.borderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                Modifier.padding(CallTagSpacing.md),
+                                verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                                ) {
+                                    TonalIconBox(
+                                        icon = CallTagIcons.WifiOff,
+                                        tint = colors.textSecondary,
+                                        containerColor = colors.surfaceSubtle,
+                                        size = 38.dp,
+                                        iconSize = 18.dp
+                                    )
+                                    Text(
+                                        "Cadangan Offline (Salin / Bagikan Manual)",
+                                        color = colors.textPrimary,
+                                        fontSize = CallTagType.subtitle,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
-                            }
-                            AccountButton("Bagikan via Email / WhatsApp", outlined = true, enabled = description.isNotBlank()) {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "CallTag — $diagnosticLabel")
-                                    putExtra(Intent.EXTRA_TEXT, feedbackTemplate)
+                                AccountBody("Jika sedang tidak ada internet, Anda tetap dapat menyalin template diagnostik yang aman tanpa data sensitif.")
+                                OutlinedButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        if (clipboard != null) {
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("Feedback CallTag", feedbackTemplate))
+                                            copied = true
+                                        } else {
+                                            Toast.makeText(context, "Clipboard tidak tersedia di perangkat ini.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
+                                    shape = RoundedCornerShape(CallTagRadius.md),
+                                    border = BorderStroke(1.dp, colors.brandPrimary)
+                                ) {
+                                    Icon(CallTagIcons.Copy, contentDescription = null, tint = colors.brandPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(CallTagSpacing.xs))
+                                    Text(if (copied) "Template tersalin" else "Salin template", color = colors.brandPrimary, fontWeight = FontWeight.Bold)
                                 }
-                                runCatching { context.startActivity(Intent.createChooser(intent, "Bagikan feedback CallTag")) }
-                                    .onFailure { Toast.makeText(context, "Aplikasi berbagi tidak tersedia. Salin template untuk mengirim manual.", Toast.LENGTH_LONG).show() }
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "CallTag — $diagnosticLabel")
+                                            putExtra(Intent.EXTRA_TEXT, feedbackTemplate)
+                                        }
+                                        runCatching { context.startActivity(Intent.createChooser(intent, "Bagikan feedback CallTag")) }
+                                            .onFailure { Toast.makeText(context, "Aplikasi berbagi tidak tersedia. Salin template untuk mengirim manual.", Toast.LENGTH_LONG).show() }
+                                    },
+                                    enabled = description.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action),
+                                    shape = RoundedCornerShape(CallTagRadius.md),
+                                    border = BorderStroke(1.dp, colors.brandPrimary.copy(alpha = if (description.isNotBlank()) 1f else 0.4f))
+                                ) {
+                                    Icon(CallTagIcons.Share2, contentDescription = null, tint = colors.brandPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(CallTagSpacing.xs))
+                                    Text("Bagikan via Email / WhatsApp", color = colors.brandPrimary, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -778,7 +997,18 @@ internal fun SettingsMenu(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun SettingsMenuRow(title: String, summary: String? = null, onClick: () -> Unit) {
+internal fun SettingsMenuRow(
+    title: String,
+    summary: String? = null,
+    leadingIcon: ImageVector? = null,
+    leadingIconTint: Color = CallTagDesign.colors.brandPrimary,
+    leadingIconContainer: Color = CallTagDesign.colors.brandContainer,
+    badgeText: String? = null,
+    badgeFg: Color = CallTagDesign.colors.brandPrimary,
+    badgeBg: Color = CallTagDesign.colors.brandContainer,
+    badgeMonospace: Boolean = false,
+    onClick: () -> Unit
+) {
     val colors = CallTagDesign.colors
     Surface(
         onClick = onClick,
@@ -786,14 +1016,41 @@ internal fun SettingsMenuRow(title: String, summary: String? = null, onClick: ()
         shape = RoundedCornerShape(CallTagRadius.md)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = CallTagTouch.action)
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = CallTagTouch.action)
                 .padding(horizontal = CallTagSpacing.md, vertical = CallTagSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)) {
+            if (leadingIcon != null) {
+                TonalIconBox(
+                    icon = leadingIcon,
+                    tint = leadingIconTint,
+                    containerColor = leadingIconContainer,
+                    size = 36.dp,
+                    iconSize = 18.dp
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, color = colors.textPrimary, fontSize = CallTagType.subtitle, fontWeight = FontWeight.SemiBold)
                 if (summary != null) Text(summary, color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+            }
+            if (badgeText != null) {
+                Surface(
+                    shape = RoundedCornerShape(CallTagRadius.pill),
+                    color = badgeBg
+                ) {
+                    Text(
+                        text = badgeText,
+                        modifier = Modifier.padding(horizontal = CallTagSpacing.xs, vertical = 4.dp),
+                        style = if (badgeMonospace) {
+                            CallTagDesign.monoStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = badgeFg)
+                        } else {
+                            LocalTextStyle.current.copy(color = badgeFg, fontSize = CallTagType.caption, fontWeight = FontWeight.Bold)
+                        }
+                    )
+                }
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textSecondary)
         }

@@ -7,10 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,28 +41,33 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import id.calltag.app.ui.components.CallerIdOverlayCard
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import id.calltag.app.data.preferences.CallTagPreferences
 import id.calltag.app.ui.components.AccountAccessGate
+import id.calltag.app.ui.components.CallTagIcons
+import id.calltag.app.ui.components.CallerIdOverlayCard
+import id.calltag.app.ui.components.HeroBannerSurface
+import id.calltag.app.ui.components.TonalIconBox
+import id.calltag.app.ui.components.callTagHeroTeal
 import id.calltag.app.ui.theme.CallTagDesign
 import id.calltag.app.ui.theme.CallTagRadius
 import id.calltag.app.ui.theme.CallTagSpacing
@@ -149,12 +156,137 @@ fun SpamGuardScreen(
             }
             if (page == ProtectionPage.Overview) {
                 item {
-                    SettingsMenu {
-                        SettingsMenuRow(
-                            title = if (callerIdActive) "Caller ID aktif" else "Caller ID belum aktif",
-                            summary = "Lihat izin perlindungan di Akun",
-                            onClick = onNavigateToAccount
-                        )
+                    val heroColor = if (callerIdActive) callTagHeroTeal() else Color(0xFF7A5208)
+                    val focusActive = focusUntilMs > System.currentTimeMillis()
+                    HeroBannerSurface(containerColor = heroColor, padding = CallTagSpacing.md) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(CallTagRadius.md))
+                                .clickable(onClick = onNavigateToAccount),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(CallTagRadius.md))
+                                    .background(Color.White),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (callerIdActive) CallTagIcons.ShieldCheck else CallTagIcons.Shield,
+                                    contentDescription = null,
+                                    tint = heroColor,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (callerIdActive) "Caller ID aktif" else "Caller ID belum aktif",
+                                    color = Color.White,
+                                    fontSize = CallTagType.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Lihat izin perlindungan di Akun",
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        fontSize = CallTagType.label,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Panel Mode Fokus cepat di dalam Hero Card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(CallTagRadius.md))
+                                .background(Color.Black.copy(alpha = 0.18f))
+                                .padding(CallTagSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = CallTagIcons.Moon,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (focusActive) "Mode Fokus sedang AKTIF" else "Mode Fokus cepat",
+                                    color = Color.White,
+                                    fontSize = CallTagType.label,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        if (!contactsPermGranted) contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                        viewModel.setFocusModeDurationMinutes(60)
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                    shape = RoundedCornerShape(CallTagRadius.pill),
+                                    color = Color.White
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = CallTagSpacing.xs)
+                                    ) {
+                                        Icon(CallTagIcons.Moon, contentDescription = null, tint = heroColor, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("1 Jam", color = heroColor, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        if (!contactsPermGranted) contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                        viewModel.setFocusModeDurationMinutes(120)
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                    shape = RoundedCornerShape(CallTagRadius.pill),
+                                    color = Color.White
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = CallTagSpacing.xs)
+                                    ) {
+                                        Icon(CallTagIcons.Moon, contentDescription = null, tint = heroColor, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("2 Jam", color = heroColor, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (focusActive) {
+                                    Surface(
+                                        onClick = { viewModel.setFocusModeDurationMinutes(null) },
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                        shape = RoundedCornerShape(CallTagRadius.pill),
+                                        color = Color.Black.copy(alpha = 0.35f)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text("Matikan", color = Color.White, fontSize = CallTagType.label, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 item {
@@ -169,14 +301,20 @@ fun SpamGuardScreen(
                                 title = "Blokir otomatis penipu",
                                 description = "Menolak nomor berstatus Bahaya Penipuan jika data server berumur maksimal 14 hari.",
                                 checked = autoBlockEnabled,
-                                onCheckedChange = { viewModel.setAutoBlockScammer(it) }
+                                onCheckedChange = { viewModel.setAutoBlockScammer(it) },
+                                icon = CallTagIcons.ShieldOff,
+                                iconTint = colors.dangerScam,
+                                iconContainer = colors.dangerScamContainer
                             )
                             HorizontalDivider(color = colors.borderSubtle)
                             ProtectionSetting(
                                 title = "Notifikasi Caller ID",
                                 description = "Tampilkan identitas #Tag saat panggilan masuk.",
                                 checked = showHeadsUpEnabled,
-                                onCheckedChange = { viewModel.setShowHeadsUpAlert(it) }
+                                onCheckedChange = { viewModel.setShowHeadsUpAlert(it) },
+                                icon = CallTagIcons.Bell,
+                                iconTint = colors.brandPrimary,
+                                iconContainer = colors.brandContainer
                             )
                         }
                     }
@@ -200,14 +338,20 @@ fun SpamGuardScreen(
                             modifier = Modifier.padding(CallTagSpacing.md),
                             verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
                         ) {
+                            Text(
+                                text = "Mode penyaringan",
+                                color = colors.textSecondary,
+                                fontSize = CallTagType.label,
+                                fontWeight = FontWeight.Bold
+                            )
                             if (!contactsPermGranted && unknownCallMode != CallTagPreferences.UNKNOWN_MODE_OFF) {
                                 Surface(
                                     shape = RoundedCornerShape(CallTagRadius.md),
-                                    color = colors.surfaceSubtle,
+                                    color = colors.suspiciousAmberContainer,
                                     border = BorderStroke(1.dp, colors.suspiciousAmber)
                                 ) {
                                     Column(modifier = Modifier.padding(CallTagSpacing.sm), verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)) {
-                                        Text("Izin buku kontak belum aktif. Agar kontak pribadi tidak ikut terblokir, mode ini sementara dinonaktifkan.", color = colors.textSecondary, fontSize = CallTagType.bodySmall)
+                                        Text("Izin buku kontak belum aktif. Agar kontak pribadi tidak ikut terblokir, mode ini sementara dinonaktifkan.", color = colors.textPrimary, fontSize = CallTagType.bodySmall)
                                         OutlinedButton(onClick = { contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS) }) {
                                             Text("Berikan Izin Kontak")
                                         }
@@ -220,6 +364,11 @@ fun SpamGuardScreen(
                                 Triple(CallTagPreferences.UNKNOWN_MODE_BLOCK, "Tolak Nomor Belum Disimpan", "Menolak nomor asing di luar kontak kecuali memenuhi syarat Smart Bypass.")
                             ).forEach { (modeKey, modeTitle, modeDesc) ->
                                 val selected = unknownCallMode == modeKey
+                                val modeIcon = when (modeKey) {
+                                    CallTagPreferences.UNKNOWN_MODE_SILENCE -> CallTagIcons.BellOff
+                                    CallTagPreferences.UNKNOWN_MODE_BLOCK -> CallTagIcons.PhoneOff
+                                    else -> CallTagIcons.Shield
+                                }
                                 Surface(
                                     onClick = {
                                         if (modeKey != CallTagPreferences.UNKNOWN_MODE_OFF && !contactsPermGranted) {
@@ -229,74 +378,100 @@ fun SpamGuardScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(CallTagRadius.md),
-                                    color = if (selected) colors.brandContainer else colors.surfaceSubtle,
+                                    color = if (selected) colors.brandContainer else colors.surfaceCard,
                                     border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.brandPrimary else colors.borderSubtle)
                                 ) {
-                                    Column(modifier = Modifier.padding(CallTagSpacing.sm)) {
-                                        Text(modeTitle, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = CallTagType.bodySmall)
-                                        Text(modeDesc, color = colors.textSecondary, fontSize = CallTagType.label)
+                                    Row(
+                                        modifier = Modifier.padding(CallTagSpacing.sm),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)
+                                    ) {
+                                        TonalIconBox(
+                                            icon = modeIcon,
+                                            tint = colors.brandPrimary,
+                                            containerColor = if (selected) colors.surfaceCard else colors.brandContainer,
+                                            size = 38.dp,
+                                            iconSize = 19.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(modeTitle, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = CallTagType.bodySmall)
+                                            Text(modeDesc, color = colors.textSecondary, fontSize = CallTagType.label)
+                                        }
+                                        if (selected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.brandSolid),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(CallTagIcons.Check, contentDescription = null, tint = colors.onBrand, modifier = Modifier.size(13.dp))
+                                            }
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Transparent)
+                                            ) {
+                                                Surface(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    shape = CircleShape,
+                                                    color = Color.Transparent,
+                                                    border = BorderStroke(1.5.dp, colors.borderStrong)
+                                                ) {}
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            HorizontalDivider(color = colors.borderSubtle)
+                            HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(top = CallTagSpacing.xxs))
                             ProtectionSetting(
                                 title = "Smart Bypass: Panggilan Berulang",
                                 description = "Loloskan nomor bersih yang menelepon 2x dalam 3 menit (keadaan darurat/mendesak).",
                                 checked = repeatCallerBypass,
-                                onCheckedChange = { viewModel.setRepeatCallerBypass(it) }
+                                onCheckedChange = { viewModel.setRepeatCallerBypass(it) },
+                                icon = CallTagIcons.Repeat,
+                                iconTint = colors.brandPrimary,
+                                iconContainer = colors.brandContainer
                             )
                             HorizontalDivider(color = colors.borderSubtle)
                             ProtectionSetting(
                                 title = "Smart Bypass: Kurir & Ojol",
                                 description = "Loloskan nomor bersih bertag kurir/paket/ojol (JNE, J&T, Shopee, Grab, Gojek, Pos).",
                                 checked = courierTagBypass,
-                                onCheckedChange = { viewModel.setCourierTagBypass(it) }
+                                onCheckedChange = { viewModel.setCourierTagBypass(it) },
+                                icon = CallTagIcons.Truck,
+                                iconTint = colors.brandPrimary,
+                                iconContainer = colors.brandContainer
                             )
-                            HorizontalDivider(color = colors.borderSubtle)
-                            val focusActive = focusUntilMs > System.currentTimeMillis()
-                            Text(
-                                text = if (focusActive) "Mode Fokus sedang AKTIF" else "Mode Fokus cepat (senyapkan nomor asing sementara)",
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = CallTagType.bodySmall
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (!contactsPermGranted) contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
-                                        viewModel.setFocusModeDurationMinutes(60)
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("1 Jam") }
-                                OutlinedButton(
-                                    onClick = {
-                                        if (!contactsPermGranted) contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
-                                        viewModel.setFocusModeDurationMinutes(120)
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("2 Jam") }
-                                if (focusActive) {
-                                    Button(
-                                        onClick = { viewModel.setFocusModeDurationMinutes(null) },
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("Matikan") }
-                                }
-                            }
                         }
                     }
                 }
 
                 item {
                     SettingsMenu {
-                        SettingsMenuRow(ProtectionPage.Offline.title) { page = ProtectionPage.Offline }
+                        SettingsMenuRow(
+                            title = ProtectionPage.Offline.title,
+                            summary = "Cache ${cacheStats.cachedPhoneCount} nomor tersimpan",
+                            leadingIcon = CallTagIcons.Database,
+                            onClick = { page = ProtectionPage.Offline }
+                        )
                         HorizontalDivider(color = colors.borderSubtle)
-                        SettingsMenuRow(ProtectionPage.Preview.title) { page = ProtectionPage.Preview }
+                        SettingsMenuRow(
+                            title = ProtectionPage.Preview.title,
+                            summary = "Lihat tampilan saat panggilan masuk",
+                            leadingIcon = CallTagIcons.Eye,
+                            onClick = { page = ProtectionPage.Preview }
+                        )
                         HorizontalDivider(color = colors.borderSubtle)
-                        SettingsMenuRow(ProtectionPage.History.title) { page = ProtectionPage.History }
+                        SettingsMenuRow(
+                            title = ProtectionPage.History.title,
+                            summary = "Panggilan asing yang tersaring",
+                            leadingIcon = CallTagIcons.History,
+                            onClick = { page = ProtectionPage.History }
+                        )
                     }
                 }
             }
@@ -591,7 +766,10 @@ private fun ProtectionSetting(
     title: String,
     description: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector? = null,
+    iconTint: Color = CallTagDesign.colors.brandPrimary,
+    iconContainer: Color = CallTagDesign.colors.brandContainer
 ) {
     val colors = CallTagDesign.colors
     Row(
@@ -600,9 +778,18 @@ private fun ProtectionSetting(
             .heightIn(min = CallTagTouch.action)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = CallTagSpacing.md),
-        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) {
+            TonalIconBox(
+                icon = icon,
+                tint = iconTint,
+                containerColor = iconContainer,
+                size = 38.dp,
+                iconSize = 19.dp
+            )
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,14 +18,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,27 +38,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import id.calltag.app.BuildConfig
+import id.calltag.app.R
+import id.calltag.app.ui.components.CallTagIcons
+import id.calltag.app.ui.components.TonalIconBox
 import id.calltag.app.ui.screens.AccountSettingsScreen
 import id.calltag.app.ui.screens.EmergencyScreen
 import id.calltag.app.ui.screens.HomeScreen
@@ -81,13 +83,14 @@ private data class MainNavTab(
     val icon: ImageVector
 )
 
-private val MAIN_NAV_TABS = listOf(
-    MainNavTab(0, "Cari", Icons.Default.Search),
-    MainNavTab(1, "Darurat", Icons.Default.Call),
-    MainNavTab(2, "Beri #Tag", Icons.Default.AddCircle),
-    MainNavTab(3, "Proteksi", Icons.Default.Lock),
-    MainNavTab(4, "Akun", Icons.Default.Person)
-)
+private val MAIN_NAV_TABS: List<MainNavTab>
+    get() = listOf(
+        MainNavTab(0, "Cari", Icons.Default.Search),
+        MainNavTab(1, "Darurat", Icons.Default.Call),
+        MainNavTab(2, "Beri #Tag", Icons.Default.AddCircle),
+        MainNavTab(3, "Proteksi", CallTagIcons.Shield),
+        MainNavTab(4, "Akun", Icons.Default.Person)
+    )
 
 /**
  * Shell navigasi utama bergaya Getcontact & Truecaller:
@@ -140,20 +143,14 @@ fun MainScaffold(
                     horizontalArrangement = Arrangement.spacedBy(CallTagSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_calltag_brand),
+                        contentDescription = "Logo CallTag",
                         modifier = Modifier
                             .size(32.dp)
-                            .clip(RoundedCornerShape(CallTagRadius.sm))
-                            .background(colors.brandSolid),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "#",
-                            color = colors.onBrand,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+                            .clip(RoundedCornerShape(CallTagRadius.sm)),
+                        contentScale = ContentScale.Crop
+                    )
                     Text(
                         text = "CallTag",
                         color = colors.textPrimary,
@@ -317,27 +314,44 @@ private fun AppUpdateDialog(
 
     AlertDialog(
         onDismissRequest = { onLater(dontRemindAgain) },
+        shape = RoundedCornerShape(CallTagRadius.xl),
         containerColor = colors.surfaceCard,
+        icon = {
+            TonalIconBox(
+                icon = CallTagIcons.Download,
+                tint = colors.brandPrimary,
+                containerColor = colors.brandContainer,
+                size = 48.dp,
+                iconSize = 24.dp,
+                radius = CallTagRadius.md
+            )
+        },
         title = {
             Text(
                 text = "Pembaruan Tersedia (${info.tagName})",
                 color = colors.textPrimary,
                 fontSize = CallTagType.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.ExtraBold
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CallTagSpacing.sm)) {
-                Text(
-                    text = versionLine,
-                    style = CallTagDesign.monoStyle(
-                        fontSize = CallTagType.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.brandPrimary
+                Surface(
+                    shape = RoundedCornerShape(CallTagRadius.pill),
+                    color = colors.brandContainer
+                ) {
+                    Text(
+                        text = versionLine,
+                        modifier = Modifier.padding(horizontal = CallTagSpacing.sm, vertical = CallTagSpacing.xxs),
+                        style = CallTagDesign.monoStyle(
+                            fontSize = CallTagType.label,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.brandPrimary
+                        )
                     )
-                )
+                }
                 Text(
-                    text = "Versi baru CallTag sudah tersedia. Unduh APK terbaru untuk langsung memperbarui aplikasi tanpa menghapus data.",
+                    text = "Unduh APK terbaru untuk langsung memperbarui aplikasi tanpa menghapus data.",
                     color = colors.textSecondary,
                     fontSize = CallTagType.bodySmall
                 )
@@ -348,12 +362,22 @@ private fun AppUpdateDialog(
                         color = colors.surfaceSubtle,
                         border = BorderStroke(1.dp, colors.borderSubtle)
                     ) {
-                        Text(
-                            text = info.releaseNotes,
+                        Column(
                             modifier = Modifier.padding(CallTagSpacing.sm),
-                            color = colors.textPrimary,
-                            fontSize = CallTagType.label
-                        )
+                            verticalArrangement = Arrangement.spacedBy(CallTagSpacing.xxs)
+                        ) {
+                            Text(
+                                text = "Yang baru",
+                                color = colors.textPrimary,
+                                fontSize = CallTagType.label,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = info.releaseNotes,
+                                color = colors.textSecondary,
+                                fontSize = CallTagType.label
+                            )
+                        }
                     }
                 }
                 Row(
@@ -394,6 +418,12 @@ private fun AppUpdateDialog(
                     contentColor = colors.onBrand
                 )
             ) {
+                Icon(
+                    imageVector = CallTagIcons.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(CallTagSpacing.xs))
                 Text("Unduh Update", fontWeight = FontWeight.Bold)
             }
         }

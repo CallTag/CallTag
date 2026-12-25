@@ -161,14 +161,14 @@ fun CallerIdOverlayCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(52.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.2f)),
+                            .background(Color.White),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = initials,
-                            color = Color.White,
+                            color = cardBg,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -227,7 +227,7 @@ fun CallerIdOverlayCard(
 
                     Box(
                         modifier = Modifier
-                            .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                            .background(Color.White, RoundedCornerShape(20.dp))
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -235,7 +235,7 @@ fun CallerIdOverlayCard(
                             style = CallTagDesign.monoStyle(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = cardBg
                             )
                         )
                     }
@@ -275,15 +275,21 @@ fun CallerIdOverlayCard(
                             onClick = onRejectSimulatedCall,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 50.dp),
+                                .heightIn(min = 52.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
                                 contentColor = headerBg
                             )
                         ) {
+                            Icon(
+                                imageVector = CallTagIcons.Ban,
+                                contentDescription = null,
+                                tint = headerBg,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(
-                                text = "Tolak & Blokir",
+                                text = "  Tolak & Blokir",
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 14.sp
                             )
@@ -294,7 +300,7 @@ fun CallerIdOverlayCard(
                         onClick = onDismiss,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 50.dp),
+                            .heightIn(min = 52.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
