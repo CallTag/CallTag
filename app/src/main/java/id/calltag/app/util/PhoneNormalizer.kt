@@ -4,6 +4,7 @@ object PhoneNormalizer {
 
     const val MAX_AUTO_BLOCK_CACHE_AGE_MS = 14L * 24 * 60 * 60 * 1000L
     const val CACHE_DISPLAY_TTL_MS = 90L * 24 * 60 * 60 * 1000L
+    const val MAX_CUSTOM_TAG_LENGTH = 40
 
     private val CATEGORY_LABELS = mapOf(
         "INFO_TAG" to "Info Umum (bukan laporan spam)",
@@ -13,6 +14,16 @@ object PhoneNormalizer {
         "JUDOL" to "Promosi Judi Online (Judol)",
         "SOCIAL_ENG" to "Penipuan Sosial / Hipnotis Telepon",
         "TELEMARKETING" to "Telemarketing / Spam Promosi Agresif"
+    )
+
+    private val DEFAULT_REPORT_TAGS = mapOf(
+        "INFO_TAG" to "Info Umum",
+        "PINJOL_DC" to "Pinjol Ilegal & DC",
+        "APK_SNIFFING" to "Modus File APK",
+        "IMPERSONATION" to "CS Bank / Instansi Palsu",
+        "JUDOL" to "Promosi Judi Online",
+        "SOCIAL_ENG" to "Penipuan / Hipnotis",
+        "TELEMARKETING" to "Spam Promosi"
     )
 
     /**
@@ -103,6 +114,27 @@ object PhoneNormalizer {
     fun getCategoryDisplayLabel(categoryCode: String?): String {
         if (categoryCode.isNullOrBlank()) return "Peringatan Komunitas CallTag"
         return CATEGORY_LABELS[categoryCode.uppercase()] ?: categoryCode
+    }
+
+    /**
+     * Mengembalikan label default singkat (<= 40 karakter) untuk field custom_tag saat pengguna
+     * mengosongkan Nama #Tag ketika mengirim laporan.
+     */
+    fun getDefaultReportTag(categoryCode: String?): String {
+        val trimmed = categoryCode?.trim().orEmpty()
+        if (trimmed.isEmpty()) return "Peringatan Komunitas CallTag"
+        val resolved = DEFAULT_REPORT_TAGS[trimmed.uppercase()]
+            ?: CATEGORY_LABELS[trimmed.uppercase()]
+            ?: trimmed
+        return resolved.take(MAX_CUSTOM_TAG_LENGTH).trimEnd()
+    }
+
+    /**
+     * Menentukan nilai custom_tag final dari input pengguna, atau memakai label default kategori
+     * yang aman (<= 40 karakter) bila input dikosongkan.
+     */
+    fun resolveEffectiveReportTag(categoryCode: String?, customTag: String): String {
+        return customTag.trim().ifBlank { getDefaultReportTag(categoryCode) }
     }
 
     /**
