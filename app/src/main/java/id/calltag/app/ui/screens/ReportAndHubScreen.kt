@@ -643,13 +643,20 @@ private fun AddTagReportSubScreen(
                 }
                 OutlinedTextField(
                     value = customTag,
-                    onValueChange = { customTag = it },
+                    onValueChange = { customTag = it.take(PhoneNormalizer.MAX_CUSTOM_TAG_LENGTH) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(CallTagRadius.md),
                     label = { Text(if (isInfoTag) "Nama #Tag" else "Nama #Tag (opsional)") },
                     placeholder = { Text(if (isInfoTag) "Contoh: Kurir Ekspedisi" else "Contoh: Kurir Paket APK") },
-                    supportingText = { Text(if (isInfoTag) "Contoh: Kurir, Bengkel, atau Toko roti." else "Jika kosong, nama kategori akan dipakai.") }
+                    supportingText = {
+                        val hint = if (isInfoTag) {
+                            "Contoh: Kurir, Bengkel, atau Toko roti."
+                        } else {
+                            "Jika kosong, nama kategori akan dipakai."
+                        }
+                        Text("$hint (${customTag.length} / ${PhoneNormalizer.MAX_CUSTOM_TAG_LENGTH} karakter)")
+                    }
                 )
                 if (!isInfoTag) OutlinedTextField(
                     value = comment,
