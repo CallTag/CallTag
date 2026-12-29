@@ -432,9 +432,7 @@ class CallTagMainViewModel(
             _reportSubmissionState.value = UiLoadState.Error("Nomor telepon wajib diisi.")
             return
         }
-        val effectiveTag = customTag.trim().ifBlank {
-            PhoneNormalizer.getCategoryDisplayLabel(categoryCode)
-        }
+        val effectiveTag = PhoneNormalizer.resolveEffectiveReportTag(categoryCode, customTag)
         val evidence = _reportEvidenceDraft.value.takeUnless { categoryCode == ScamCategories.INFO_TAG }
         _reportSubmissionState.value = UiLoadState.Loading
 
