@@ -380,7 +380,7 @@ class CallTagRepository(
         val owner = preferences.sessionIdSync()
         val normalizedE164 = PhoneNormalizer.normalizeToE164(phone)
         require(normalizedE164.length >= 8) { "Nomor telepon tidak valid (gunakan format 08xx atau +628xx)" }
-        require(tagName.isNotBlank()) { "Label tag komunitas wajib diisi" }
+        val trimmedTag = validateAndTrimReportTag(tagName)
 
         val validCat = if (categoryCode.uppercase() in ScamCategories.ALL) {
             categoryCode.uppercase()
@@ -401,7 +401,7 @@ class CallTagRepository(
             idempotencyKey = idempotencyKey,
             phoneE164 = normalizedE164,
             categoryCode = validCat,
-            customTag = tagName.trim(),
+            customTag = trimmedTag,
             comment = comment.trim(),
             callType = callType,
             status = "SENDING",
@@ -1328,6 +1328,18 @@ class CallTagRepository(
     }
 
     companion object {
+        /**
+         * Memvalidasi batas panjang dan kekosongan custom_tag sesuai kontrak OpenAPI (1..40 karakter).
+         */
+        fun validateAndTrimReportTag(tagName: String): String {
+            val trimmed = tagName.trim()
+            require(trimmed.isNotEmpty()) { "Label tag komunitas wajib diisi" }
+            require(trimmed.length <= PhoneNormalizer.MAX_CUSTOM_TAG_LENGTH) {
+                "Nama #Tag maksimal ${PhoneNormalizer.MAX_CUSTOM_TAG_LENGTH} karakter"
+            }
+            return trimmed
+        }
+
         /**
          * Resolusi status pencarian 2-dimensi (Availability x Risk/Confidence) secara deterministik (T-303).
          * Fungsi murni tanpa ketergantungan Android Context agar mudah diuji di JVM unit test.
